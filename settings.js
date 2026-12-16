@@ -609,7 +609,7 @@ global.runtimeConfig = {
     botPassword: "",
     // Nomor pairing (WhatsApp biasa atau WhatsApp Business), contoh: "628xxxxxxxxxx".
     // Wajib diisi bila bot dijalankan dari panel yang tidak punya terminal interaktif.
-    pairingNumber: "",
+    pairingNumber: "62887435190192",
     // Kosongkan agar WhatsApp membuat kode acak. Jika diisi: tepat 8 karakter, tanpa 0 I O U.
     pairingCustomCode: ""
 }

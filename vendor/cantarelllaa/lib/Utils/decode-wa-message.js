@@ -167,11 +167,28 @@ const decryptMessageNode = (stanza, meId, meLid, repository, logger) => {
                             case 'pkmsg':
                             case 'msg':
                                 const user = (0, WABinary_1.isJidUser)(sender) ? sender : author;
-                                msgBuffer = await repository.decryptMessage({
-                                    jid: user,
-                                    type: e2eType,
-                                    ciphertext: content
-                                });
+                                /* __XERYUU_LID_PN_DECRYPT_FALLBACK__: retry with WhatsApp-provided alternate PN/LID identity */
+                                try {
+                                    msgBuffer = await repository.decryptMessage({ jid: user, type: e2eType, ciphertext: content })
+                                } catch (__xeryuuPrimaryDecryptError) {
+                                    const __xeryuuPrimaryJid = String(user || '')
+                                    const __xeryuuPrimaryIsLid = /@(?:hosted\.)?lid$/i.test(__xeryuuPrimaryJid)
+                                    const __xeryuuAlternateJid = __xeryuuPrimaryIsLid
+                                        ? (attrs?.participant_pn || attrs?.sender_pn)
+                                        : (attrs?.participant_lid || attrs?.sender_lid)
+                                    if (!__xeryuuAlternateJid || __xeryuuAlternateJid === user) {
+                                        throw __xeryuuPrimaryDecryptError
+                                    }
+                                    try {
+                                        msgBuffer = await repository.decryptMessage({
+                                            jid: __xeryuuAlternateJid,
+                                            type: e2eType,
+                                            ciphertext: content
+                                        })
+                                    } catch {
+                                        throw __xeryuuPrimaryDecryptError
+                                    }
+                                }
                                 break;
                             case 'plaintext':
                                 msgBuffer = content;
