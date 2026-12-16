@@ -1,36 +1,15 @@
-# ─────────────────────────────────────────────────────────────────────────────
-#  PROMISE · Xeryuu-MD V18 runner (versi 5 JAM) — khusus Xeryuu-MD
-#
-#  Fitur
-#   • Bot jalan 5 jam, lalu RESTART OTOMATIS (pakai token bawaan GitHub, tanpa PAT).
-#   • Nomor bot dari input workflow otomatis diisi ke settings.js
-#     (runtimeConfig.pairingNumber + global.botnumber), jadi tidak perlu terminal.
-#   • Cek awal: file wajib Xeryuu ada + tanda tangan integritas rilis valid
-#     (node integrity-bootstrap.js --verify-only), supaya error ketahuan sebelum bot jalan.
-#   • Prompt "Apakah kamu developer? [y/N]" otomatis dijawab N (stdin ditutup).
-#   • Session + storage + semua file dibackup ke repo (hanya yang berubah). Backup tiap 30 menit,
-#     backup akhir, dan backup langsung setelah pairing.
-#   • Pairing hanya di run pertama. Restart berikutnya memakai session dari repo.
-#   • Pasang ffmpeg + ffprobe otomatis. Cloudflare WARP opsional (diulang otomatis kalau gagal).
-#
-#  Cara pakai
-#   1. Simpan sebagai .github/workflows/promise.yml di repo PRIVATE.
-#   2. PENTING: .gitignore bawaan Xeryuu mengabaikan index.js, authen.js, settings.js, qris.jpg.
-#      Hapus baris-baris itu dari .gitignore sebelum push (atau pakai git add -f), kalau tidak
-#      file tersebut tidak ikut ter-upload dan bot tidak bisa jalan.
-#   3. Settings > Actions > General > Workflow permissions = "Read and write permissions".
-#   4. Run workflow, isi bot_number (628xxx). Ambil kode pairing dari log / notice.
-#      Setelah itu tidak perlu input apa pun.
-#
-#  PERINGATAN: session, .env, dan token ikut ter-commit. WAJIB pakai repo PRIVATE.
-# ─────────────────────────────────────────────────────────────────────────────
+# PROMISE · Xeryuu-MD V18 runner (5 jam, restart otomatis)
+# - Simpan sebagai .github/workflows/promise.yml di repo PRIVATE (session & .env ikut ter-commit).
+# - Buat secret BOT_PASSWORD (Settings > Secrets and variables > Actions).
+# - Hapus index.js, authen.js, settings.js, qris.jpg dari .gitignore bawaan.
+# - Settings > Actions > General > Workflow permissions = Read and write.
 name: PROMISE
 
 on:
   workflow_dispatch:
     inputs:
       bot_number:
-        description: "Nomor WhatsApp BOT (628xxx). Isi hanya kalau config bot masih kosong."
+        description: "Nomor WhatsApp BOT (628xxx). Isi hanya kalau config masih kosong."
         required: false
         type: string
       owner_number:
@@ -57,22 +36,22 @@ jobs:
     timeout-minutes: 360
 
     env:
+      BOT_PASSWORD: ${{ secrets.BOT_PASSWORD }}
       TARGET_BRANCH: ${{ github.ref_name }}
-      NODE_VERSION: "22"        # Xeryuu mendukung Node 20-24 (disarankan 22.12+)
-      BOT_DIR_INPUT: ""         # kosong = deteksi otomatis folder yang berisi package.json
-      RUN_DURATION: "5h"        # lama bot jalan sebelum restart otomatis (batas Actions 6 jam)
-      BACKUP_INTERVAL: "1800"   # detik; 1800 = 30 menit
-      INSTALL_FFMPEG: "true"    # pasang ffmpeg + ffprobe sistem (dipakai fitur stiker/audio/video)
-      USE_WARP: "true"          # "false" kalau tidak butuh Cloudflare WARP
-      WARP_REQUIRED: "true"     # "false" = kalau WARP tetap gagal setelah semua percobaan, bot jalan tanpa WARP
-      WARP_RETRIES: "3"         # WARP otomatis diulang sampai sekian kali kalau gagal
-      WARP_TRY_TIMEOUT: "60"    # detik menunggu status "Connected" per percobaan
-      WARP_ENDPOINT: ""         # opsional: endpoint WARP kustom "IP:PORT" (kosong = bawaan Cloudflare)
-      START_CMD: "npm start"    # Xeryuu: npm start = prestart (cek modul) + node integrity-bootstrap.js
-      SESSION_DIR: ""           # opsional, mis. "session". Kosong = deteksi otomatis
+      NODE_VERSION: "22"
+      BOT_DIR_INPUT: ""
+      RUN_DURATION: "5h"
+      BACKUP_INTERVAL: "1800"
+      INSTALL_FFMPEG: "true"
+      USE_WARP: "true"
+      WARP_REQUIRED: "true"
+      WARP_RETRIES: "3"
+      WARP_TRY_TIMEOUT: "60"
+      WARP_ENDPOINT: ""
+      START_CMD: "npm start"
+      SESSION_DIR: ""
 
     steps:
-      # ═══════════ 1 · WARP (background, opsional) ═══════════
       - name: ⏱️ Catat waktu mulai
         id: clock
         run: |
@@ -91,7 +70,6 @@ jobs:
         run: |
           cat > /tmp/warp-setup.sh <<'EOS'
           #!/usr/bin/env bash
-          # Pasang + sambungkan WARP. Kalau gagal, otomatis diulang (WARP_RETRIES kali).
           S=$(date +%s)
           D=/home/runner/warp-deb
           mkdir -p "$D"
@@ -118,7 +96,6 @@ jobs:
               (cd "$D" && apt-get download cloudflare-warp) || return 1
               DEB=$(ls "$D"/cloudflare-warp*.deb | head -n1)
             fi
-            # Ubuntu runner baru menarik ~60 paket dependensi, jadi bagian ini bisa 1-3 menit.
             if ! sudo -E dpkg -i "$DEB"; then
               sudo -E apt-get update
               sudo -E apt-get install -f -y --no-install-recommends -o Acquire::Retries=3 || return 1
@@ -141,7 +118,7 @@ jobs:
               || warp-cli --accept-tos registration new || return 1
             if [ -n "$WARP_ENDPOINT" ]; then
               warp-cli --accept-tos tunnel endpoint set "$WARP_ENDPOINT" \
-                || echo "Peringatan: gagal set endpoint $WARP_ENDPOINT, pakai bawaan"
+                || echo "Peringatan: gagal set endpoint $WARP_ENDPOINT"
             fi
             warp-cli --accept-tos connect || return 1
             for i in $(seq 1 $(( TRY_TIMEOUT * 2 ))); do
@@ -170,7 +147,7 @@ jobs:
               exit 0
             fi
             echo "Percobaan $attempt gagal."
-            [ "$attempt" -lt "$RETRIES" ] && { echo "Reset WARP lalu ulangi..."; reset_warp; }
+            [ "$attempt" -lt "$RETRIES" ] && reset_warp
           done
 
           echo $(( $(date +%s) - S )) > /tmp/warp.sec
@@ -178,15 +155,13 @@ jobs:
           exit 1
           EOS
           setsid nohup bash /tmp/warp-setup.sh > /tmp/warp.log 2>&1 < /dev/null &
-          echo "WARP jalan di background (pid $!), maks ${WARP_RETRIES} percobaan"
+          echo "WARP jalan di background (pid $!)"
 
-      # ═══════════ 2 · Setup proyek ═══════════
-      # Checkout sudah membawa session + storage yang dibackup run sebelumnya.
       - name: 📥 Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
-          token: ${{ github.token }}   # cukup token bawaan; PAT tidak wajib untuk backup
+          token: ${{ github.token }}
           fetch-depth: 0
 
       - name: 🟢 Setup Node.js
@@ -205,7 +180,6 @@ jobs:
         run: |
           REL="$BOT_DIR_INPUT"
           if [ -z "$REL" ]; then
-            # package.json paling dangkal (di luar node_modules/.git) = folder bot
             P=$(find . -maxdepth 3 -name package.json -not -path '*/node_modules/*' -not -path './.git/*' \
                 | awk '{ print gsub("/","/") " " $0 }' | sort -n | head -n1 | cut -d' ' -f2-)
             [ -n "$P" ] || { echo "::error::package.json tidak ditemukan di repo."; exit 1; }
@@ -222,15 +196,7 @@ jobs:
           IN_OWNER: ${{ inputs.owner_number }}
           IN_NAME: ${{ inputs.owner_name }}
         run: |
-          # Banyak bot menanyakan nomor lewat terminal, padahal Actions tidak punya terminal.
-          # Nilai dari input diisi langsung ke file config. Pola yang dikenali:
-          #   pairingNumber: "..."                      (Ourin, Xeryuu)
-          #   global.nomorbot / global.botnumber = '..'  (Kaguya, Xeryuu)
-          #   global.owners / global.owner / owner: { number: [..] }
-          #   global.ownername / global.namaOwner / owner: { name: ".." }
-          # Hanya jalan kalau input diisi. Setelah terisi, config ikut dibackup ke repo.
           export BOT="${IN_BOT//[^0-9]/}" OWN="${IN_OWNER//[^0-9]/}" NAME="${IN_NAME//[^A-Za-z0-9 _.-]/}"
-          # 08xxx -> 628xxx (WhatsApp butuh kode negara; default Indonesia)
           [[ "$BOT" == 0* ]] && BOT="62${BOT#0}"
           [[ "$OWN" == 0* ]] && OWN="62${OWN#0}"
           export BOT OWN
@@ -261,19 +227,17 @@ jobs:
             if [ ! -e "$f" ]; then echo "::error::File wajib tidak ada di repo: $f"; missing=1; fi
           done
           if [ "$missing" = 1 ]; then
-            echo "::error::.gitignore bawaan Xeryuu mengabaikan index.js, authen.js, settings.js, qris.jpg. Hapus baris itu dari .gitignore lalu push ulang (atau git add -f), kemudian jalankan workflow lagi."
+            echo "::error::Hapus index.js, authen.js, settings.js, qris.jpg dari .gitignore lalu push ulang."
             exit 1
           fi
-          # Tanda tangan manifest + hash semua file terlindungi. Hanya butuh Node (tanpa npm install).
           if ! node integrity-bootstrap.js --verify-only; then
-            echo "::error::Verifikasi integritas Xeryuu gagal. Penyebab umum: file diubah, upload zip tidak lengkap, atau akhir baris (CRLF) berubah saat di-commit. Lihat daftar file di atas."
+            echo "::error::Verifikasi integritas Xeryuu gagal (file diubah, upload tidak lengkap, atau CRLF)."
             exit 1
           fi
 
       - name: 🌐 WARP · tunggu connected
         if: env.USE_WARP == 'true'
         run: |
-          # batas tunggu = (percobaan x (timeout + 45 dtk)) + 4 menit untuk instalasi paket
           MAXW=$(( ${WARP_RETRIES:-3} * (${WARP_TRY_TIMEOUT:-60} + 45) + 240 ))
           for i in $(seq 1 $(( MAXW * 2 ))); do
             [ -f /tmp/warp.done ] && break
@@ -283,16 +247,15 @@ jobs:
           cat /tmp/warp.log || true
           echo "----------------------"
           if [ "$(cat /tmp/warp.done 2>/dev/null)" != "ok" ]; then
-            echo "::error::WARP gagal setelah ${WARP_RETRIES:-3} percobaan (atau timeout ${MAXW} dtk)"
+            echo "::error::WARP gagal setelah ${WARP_RETRIES:-3} percobaan"
             warp-cli --accept-tos status || true
             if [ "$WARP_REQUIRED" != "true" ]; then
-              echo "::warning::WARP gagal, lanjut TANPA WARP (WARP_REQUIRED=false)."
+              echo "::warning::Lanjut TANPA WARP."
               exit 0
             fi
             exit 1
           fi
           echo "WARP_SEC=$(cat /tmp/warp.sec)" >> "$GITHUB_ENV"
-          echo "WARP tersambung pada percobaan ke-$(cat /tmp/warp.attempt 2>/dev/null || echo 1)"
           warp-cli --accept-tos status
 
       - name: 📚 Install dependencies
@@ -303,7 +266,6 @@ jobs:
           npm_config_fetch_retry_maxtimeout: "30000"
           npm_config_fetch_timeout: "180000"
         run: |
-          # WARP sudah connected di step sebelumnya, jadi koneksi tidak terputus di tengah install.
           T=$(date +%s)
           install_once() {
             if [ -f pnpm-lock.yaml ]; then
@@ -320,7 +282,6 @@ jobs:
           for n in 1 2 3; do
             echo "── Install percobaan $n/3 ──"
             if install_once; then ok=1; break; fi
-            echo "Gagal, ulangi 10 detik lagi..."
             sleep 10
           done
           [ "$ok" = 1 ] || { echo "::error::npm install gagal 3x"; exit 1; }
@@ -331,33 +292,27 @@ jobs:
         working-directory: ${{ env.BOT_DIR }}
         continue-on-error: true
         run: |
-          # Runner GitHub tidak menjamin ffmpeg ada. Banyak plugin (mis. .s2/.saudio, sticker, tomp3)
-          # memanggil perintah "ffmpeg"/"ffprobe" milik SISTEM, bukan yang dibundel npm.
-          # Tanpa ini error-nya: "spawn ffmpeg ENOENT".
-          # Dijalankan setelah WARP selesai agar tidak bentrok kunci apt.
           if ! { command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; }; then
             export DEBIAN_FRONTEND=noninteractive
             sudo -E apt-get update -qq || true
             sudo -E apt-get install -y -qq --no-install-recommends ffmpeg \
               || echo "::warning::apt gagal memasang ffmpeg, mencoba binary dari npm..."
           fi
-
-          # Cadangan: pakai binary ffmpeg bawaan paket npm (@ffmpeg-installer / ffmpeg-static)
           if ! command -v ffmpeg >/dev/null; then
             B=$(node -e 'let p="";try{p=require("@ffmpeg-installer/ffmpeg").path}catch{try{p=require("ffmpeg-static")}catch{}};console.log(p||"")' 2>/dev/null || true)
             if [ -n "$B" ] && [ -x "$B" ]; then
               sudo ln -sf "$B" /usr/local/bin/ffmpeg
-              echo "ffmpeg ditautkan dari npm: $B"
             fi
           fi
-
-          command -v ffmpeg  >/dev/null && ffmpeg  -version | head -n1 || echo "::error::ffmpeg TIDAK tersedia, fitur stiker video/audio tidak akan jalan."
-          command -v ffprobe >/dev/null && ffprobe -version | head -n1 || echo "::warning::ffprobe tidak ada (deteksi durasi/suara jadi kurang akurat)."
+          command -v ffmpeg  >/dev/null && ffmpeg  -version | head -n1 || echo "::error::ffmpeg TIDAK tersedia."
+          command -v ffprobe >/dev/null && ffprobe -version | head -n1 || echo "::warning::ffprobe tidak ada."
 
       - name: 🧰 Siapkan library & script backup
         run: |
-          # ── library umum: deteksi perintah start & deteksi session ──
           cat > /tmp/lib.sh <<'EOS'
+          # baris 1 = "N" (developer check), lalu password diulang karena bot bertanya lagi tiap restart
+          feed() { sleep 3; echo N; while sleep 10; do printf '%s\n' "$BOT_PASSWORD" || break; done; }
+
           resolve_start() {
             if [ -n "$START_CMD" ]; then echo "$START_CMD"; return; fi
             if jq -e '.scripts.start' package.json >/dev/null 2>&1; then echo "npm start"; return; fi
@@ -365,10 +320,6 @@ jobs:
             echo "node ${m:-index.js}"
           }
 
-          # Session dianggap ada kalau:
-          #  - SESSION_DIR diisi & tidak kosong, atau
-          #  - ada creds.json (Baileys) dengan "registered": true, atau
-          #  - folder .wwebjs_auth (whatsapp-web.js) tidak kosong
           has_session() {
             cd "${BOT_DIR:-$GITHUB_WORKSPACE}" || return 1
             if [ -n "$SESSION_DIR" ] && [ -n "$(ls -A "$SESSION_DIR" 2>/dev/null)" ]; then return 0; fi
@@ -381,37 +332,29 @@ jobs:
           }
           EOS
 
-          # ── script backup: semua file (session + storage + lainnya), hanya yang berubah ──
           cat > /tmp/backup.sh <<'EOS'
           #!/usr/bin/env bash
           cd "$GITHUB_WORKSPACE" || exit 0
           exec 9>/tmp/backup.lock
-          flock 9   # cegah backup berkala & backup akhir jalan bersamaan
+          flock 9
 
           git config user.name "PAIS AUTO BACKUP"
           git config user.email "bot@users.noreply.github.com"
-
-          # -A = tambah/ubah/hapus yang berubah saja; -f = ikut file di .gitignore
           git add -A -f -- . ':(exclude,glob)**/node_modules/**'
 
-          # lewati file > 95 MB
           find . \( -path ./.git -o -path '*/node_modules' \) -prune -o -type f -size +95M -print0 |
             while IFS= read -r -d '' f; do
               git reset -q -- "$f" || true
               echo "::warning::Dilewati dari backup (>95MB): $f"
             done
 
-          # tidak ada yang berubah = tidak ada commit
           if git diff --cached --quiet; then
             echo "Tidak ada file berubah, backup dilewati."
             exit 0
           fi
 
-          echo "File yang di-backup (hanya yang berubah):"
           git diff --cached --name-status | head -n 50
           TOTAL=$(git diff --cached --name-only | wc -l)
-          echo "Total file berubah: $TOTAL"
-
           git commit -qm "PROMISE Auto Backup ($TOTAL file) [skip ci]"
 
           for i in 1 2 3; do
@@ -432,8 +375,6 @@ jobs:
       - name: 🤖 Info bot
         working-directory: ${{ env.BOT_DIR }}
         id: sess
-        env:
-          IN_BOT: ${{ inputs.bot_number }}
         run: |
           source /tmp/lib.sh
           BOT_CMD=$(resolve_start)
@@ -446,32 +387,23 @@ jobs:
             echo "has=false" >> "$GITHUB_OUTPUT"
             SESI="BELUM ADA (pairing diperlukan)"
             if ! grep -qE 'pairingNumber:[[:space:]]*"[0-9]{8,15}"' settings.js 2>/dev/null; then
-              echo "::error::Session belum ada dan nomor pairing belum terisi. Jalankan ulang workflow dan isi bot_number (628xxx), atau isi runtimeConfig.pairingNumber di settings.js."
+              echo "::error::Nomor pairing belum terisi. Jalankan ulang dan isi bot_number (628xxx)."
               exit 1
             fi
           fi
+          [ -n "$BOT_PASSWORD" ] || { echo "::error::Secret BOT_PASSWORD kosong."; exit 1; }
 
           NAME=$(jq -r '.name // "tanpa-nama"' package.json)
           VERSION=$(jq -r '.version // "-"' package.json)
           ELAPSED=$(( $(date +%s) - JOB_START ))
           WAKTU=$(TZ=Asia/Jakarta date '+%H:%M:%S WIB')
-
-          echo "=============================="
-          echo "Nama bot   : $NAME v$VERSION"
-          echo "Perintah   : $BOT_CMD"
-          echo "Session    : $SESI"
-          echo "Mulai jalan: $WAKTU"
-          echo "=============================="
-
           {
             echo "### 🤖 $NAME v$VERSION"
             echo "- Mulai jalan: **$WAKTU**"
-            echo "- Perintah start: \`$BOT_CMD\`"
             echo "- Session: **$SESI**"
             echo "- WARP: **${WARP_SEC:--} detik** | npm: **${NPM_SEC:--} detik** | total setup: **${ELAPSED} detik**"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # ═══════════ 3 · Pairing (hanya kalau session belum ada) ═══════════
       - name: 🔐 Pairing · ambil kode
         working-directory: ${{ env.BOT_DIR }}
         if: steps.sess.outputs.has == 'false'
@@ -479,8 +411,6 @@ jobs:
           cat > /tmp/pair-lib.sh <<'EOS'
           LOG=/tmp/pair-bot.log
           clean()       { sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g'; }
-          # Kode ada di baris yang sama atau 1-4 baris setelah tulisan "pairing"/"kode".
-          # Format utama XXXX-XXXX; cadangan: 8 karakter huruf/angka yang berdiri sendiri di satu baris.
           latest_code() {
             local blk c
             blk=$(clean < "$LOG" | grep -iE -A4 'pairing|kode|your code|login code|link code')
@@ -501,7 +431,7 @@ jobs:
           source /tmp/lib.sh
           source /tmp/pair-lib.sh
 
-          setsid bash -c "while true; do $BOT_CMD; sleep 2; done" > "$LOG" 2>&1 < /dev/null &
+          setsid bash -c "source /tmp/lib.sh; while true; do feed | $BOT_CMD; sleep 2; done" > "$LOG" 2>&1 < /dev/null &
           echo $! > /tmp/pair.pid
           echo "Bot pairing jalan. Menunggu kode (maks 300 detik)..."
 
@@ -517,7 +447,7 @@ jobs:
           done
 
           if [ ! -f /tmp/pair.last ]; then
-            echo "Belum ada kode dalam 300 detik (step berikutnya tetap menunggu). 40 baris terakhir log bot:"
+            echo "Belum ada kode. 40 baris terakhir log bot:"
             clean < "$LOG" | tail -n 40
           fi
 
@@ -544,13 +474,12 @@ jobs:
           if has_session; then
             sleep 5
             stop_bot
-            echo "=============================="
             echo "PAIRING BERHASIL"
-            echo "=============================="
             echo "paired=true" >> "$GITHUB_OUTPUT"
           else
             stop_bot
-            echo "::error::Pairing belum terpasang dalam 10 menit. Jalankan ulang workflow dan masukkan kode lebih cepat."
+            clean < "$LOG" | tail -n 40
+            echo "::error::Pairing belum terpasang. Jalankan ulang workflow."
             exit 1
           fi
 
@@ -559,63 +488,48 @@ jobs:
         continue-on-error: true
         run: bash /tmp/backup.sh
 
-      # ═══════════ 4 · Bot (+ backup berkala di background) ═══════════
-      - name: 🚀 Start bot (restart otomatis, sesuai RUN_DURATION)
+      - name: 🚀 Start bot (restart otomatis)
         working-directory: ${{ env.BOT_DIR }}
         run: |
-          # backup berkala; hanya commit kalau ada file berubah
           setsid nohup bash -c 'while true; do sleep "$BACKUP_INTERVAL"; bash /tmp/backup.sh; done' \
             > /tmp/backup-loop.log 2>&1 < /dev/null &
           echo $! > /tmp/backup-loop.pid
-          echo "Backup berkala aktif tiap ${BACKUP_INTERVAL} detik. Bot jalan selama ${RUN_DURATION}, lalu restart."
 
-          # durasi harus angka + s/m/h (mis. 90s, 3m, 5h); selain itu pakai 5h supaya tidak restart tanpa henti
           if ! [[ "$RUN_DURATION" =~ ^[0-9]+[smh]?$ ]]; then
             echo "::warning::Durasi '$RUN_DURATION' tidak valid, pakai 5h."
             RUN_DURATION=5h
           fi
           export RUN_DURATION
-          echo "$RUN_DURATION" > /tmp/run.duration
 
           timeout -k 10 "$RUN_DURATION" bash -c '
+          source /tmp/lib.sh
           while true; do
-            echo "=============================="
-            echo "PROMISE BOT START: $BOT_CMD"
-            date
-            echo "=============================="
-
+            echo "PROMISE BOT START: $BOT_CMD ($(date))"
             T0=$(date +%s)
-            $BOT_CMD < /dev/null
+            feed | $BOT_CMD
             RAN=$(( $(date +%s) - T0 ))
-
-            # bot mati < 30 detik = kemungkinan crash berulang -> beri jeda supaya tidak spam
             if [ "$RAN" -lt 30 ]; then
-              echo "Bot berhenti setelah ${RAN} detik (crash?). Restart dalam 20 detik..."
+              echo "Bot berhenti setelah ${RAN} detik. Restart dalam 20 detik..."
               sleep 20
             else
-              echo "Bot berhenti. Restart dalam 2 detik..."
               sleep 2
             fi
           done
           ' || true
 
-      # ═══════════ 5 · Penutup ═══════════
-      - name: 🗄️ Backup akhir (session + storage + semua, hanya yang berubah)
+      - name: 🗄️ Backup akhir
         if: always()
         continue-on-error: true
         run: |
-          # hentikan backup berkala dulu
           kill -TERM -- "-$(cat /tmp/backup-loop.pid 2>/dev/null)" 2>/dev/null || true
-          [ -f /tmp/backup.sh ] || { echo "Script backup belum dibuat, dilewati."; exit 0; }
-          bash /tmp/backup.sh || echo "::warning::Backup akhir gagal, cek log di atas."
+          [ -f /tmp/backup.sh ] || exit 0
+          bash /tmp/backup.sh || echo "::warning::Backup akhir gagal."
 
       - name: 🔁 Auto restart
         if: success()
         env:
-          GH_TOKEN: ${{ github.token }}   # token bawaan; secret PAT_TOKEN diabaikan
+          GH_TOKEN: ${{ github.token }}
         run: |
           WF="${GITHUB_WORKFLOW_REF#*/.github/workflows/}"
           WF="${WF%%@*}"
-          echo "Memicu ulang: $WF @ $TARGET_BRANCH"
-
           gh workflow run "$WF" --ref "$TARGET_BRANCH"
