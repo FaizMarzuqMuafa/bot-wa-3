@@ -24,8 +24,8 @@ const { version } = packageJsonModule.default
 //=====================================================================//
 const xeryuuSettingsApiKeys = {
     //──────── TELEGRAM ────────
-    "telegramBotToken": "",   // Token bot Telegram (dari @BotFather)  | ENV: TELEGRAM_BOT_TOKEN
-    "telegramOwnerIds": "",   // ID Telegram numerik owner (cek @userinfobot), pisah koma  | ENV: TELEGRAM_OWNER_IDS
+    "telegramBotToken": "8849301048:AAFrlnrqIdiZ2G2XR0BgVrWvDb8Fpe5D8nE",   // Token bot Telegram (dari @BotFather)  | ENV: TELEGRAM_BOT_TOKEN
+    "telegramOwnerIds": "6784940552",   // ID Telegram numerik owner (cek @userinfobot), pisah koma  | ENV: TELEGRAM_OWNER_IDS
     "telegramAdminIds": "",   // ID Telegram numerik admin, pisah koma  | ENV: TELEGRAM_ADMIN_IDS
     "telegramBridgeApiId": "",   // Telegram Bridge: api_id dari my.telegram.org  | ENV: TELEGRAM_BRIDGE_API_ID
     "telegramBridgeApiHash": "",   // Telegram Bridge: api_hash  | ENV: TELEGRAM_BRIDGE_API_HASH
@@ -174,12 +174,12 @@ global.neoxrApiKey = xeryuuPrivateSetting('NEOXR_API_KEY', 'neoxrApiKey')
 global.tokens = xeryuuPrivateSetting('XERYUU_CHANNEL_REACT_TOKENS', 'channelReactTokens').split(',').map(x => x.trim()).filter(Boolean)
 
 //~~~~~ Settings Bot (bisa diubah) ~~~~~~~//
-global.owner = '6283116282076'
-global.botnumber = '6281229727740'
+global.owner = '6288212949095'
+global.botnumber = '62887435190192'
 global.versi = version
-global.namaOwner = "XnalzNotDev"
-global.packname = 'XnalzNotDev'
-global.author = '©XnalzNotDev'
+global.namaOwner = "pais"
+global.packname = 'pais'
+global.author = '©pais'
 global.botname = 'Xeryuu-Md V18 × Sendrich'
 global.namebot = 'Xeryuu-Md V18 × Sendrich'
 global.botname2 = 'Xeryuu-Md V18 × Sendrich'
