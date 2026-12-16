@@ -2355,5 +2355,6 @@
   "erpg": {},
   "blacklist": {},
   "privateAntiDelete": {},
-  "providerWallets": {}
+  "providerWallets": {},
+  "deposits": {}
 }
