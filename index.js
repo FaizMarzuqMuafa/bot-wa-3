@@ -1,1109 +1,1434 @@
-/**
+require('./settings')
+const { modul } = require('./module');
+const moment = require('moment-timezone');
+const { chat: geminiChat } = require('./scrape/gemmy');
+const { baileys, boom, chalk, fs, figlet, FileType, path, pino, process, PhoneNumber, axios, yargs, _ } = modul;
+const { Boom } = boom
+const {
+	default: makeWASocket,
+	BufferJSON,
+	DisconnectReason,
+	makeInMemoryStore,
+	useMultiFileAuthState,
+	delay,
+	generateForwardMessageContent,
+    prepareWAMessageMedia,
+    generateWAMessageFromContent,
+    generateMessageID,
+    downloadContentFromMessage,
+    jidDecode,
+    makeCacheableSignalKeyStore,
+    getAggregateVotesInPollMessage,
+    Browsers,
+    proto
+} = require("cantarelllaa")
+const crypto = require('crypto')
+const cfonts = require('cfonts');
+const { color, bgcolor } = require('./lib/color')
+const { TelegraPh } = require('./lib/uploader')
+const NodeCache = require("node-cache")
+const { exec } = require('child_process');
+const canvafy = require("canvafy")
+const {
+     loadModule
+     } = require('./lib/functions');
+const { 
+  addSewaGroup, 
+  checkSewaGroup, 
+  getSewaPosition, 
+  msToDate, 
+  expiredCheck, 
+  remindSewa, 
+  getGcName 
+} = require('./lib/sewa')
+global.sewa = JSON.parse(fs.readFileSync('./database/sewa.json'))
+let autoCloseDB = JSON.parse(fs.readFileSync('./database/autoco.json'));
+function saveAutoClose() {
+    fs.writeFileSync('./database/autoco.json', JSON.stringify(autoCloseDB, null, 2))}
+const { parsePhoneNumber } = require("libphonenumber-js")
+let _welcome = JSON.parse(fs.readFileSync('./database/welcome.json'))
+let _left = JSON.parse(fs.readFileSync('./database/left.json'))
+const Pino = require("pino")
+const { randomBytes } = require('crypto')
+const readline = require("readline")
+const colors = require('colors')
+const { start } = require('./lib/spinner')
+const { uncache, nocache } = require('./lib/loader')
+const { imageToWebp, videoToWebp, writeExifImg, writeExifVid } = require('./lib/exif')
+const { toAudio, toPTT } = require('./lib/converter')
+const richfix = require('./lib/richfix')
+const channelSecurity = require('./lib/channel_security')
+const { smsg, isUrl, generateMessageTag, getBuffer, getSizeMedia, fetchJson, await, sleep, reSize } = require('./lib/myfunc')
 
-* Kaguya Multi Device — WhatsApp & Tele Bot
-* 
-* Library      : whiskeysockets baileys
-* Type         : Plugins | ESM Modules
-* Creator      : YannRzy Tech
-* Owner        : ImYanXian
-* Recode       : (Your Name)
-* 
-* Developer Channels:
-* • https://whatsapp.com/channel/0029VaoMGuLA89MbfGh62V16
-*
-* Info Update Kaguya Channels:
-* • https://whatsapp.com/channel/0029VabymHd4CrfnqPLPzk3n
-* 
-* License      : Proprietary (lihat LICENSE)
-* Copyright © YannRzy Tech 2026
-* All Rights Reserved.
-*
-* Dilarang menghapus credit, menjual ulang, atau menyebarkan
-* script ini tanpa izin tertulis dari YannRzy Tech.
+const prefix = '.'
+let phoneNumber = "6283166570663"
+global.db = JSON.parse(fs.readFileSync('./database/database.json'))
+if (global.db) global.db = {
+sticker: {},
+database: {}, 
+groups: {}, 
+game: {},
+others: {},
+users: {},
+chats: {},
+settings: {},
+...(global.db || {})
+}
+const pairingCode = !!phoneNumber || process.argv.includes("--pairing-code")
 
-**/
+const useMobile = process.argv.includes("--mobile")
+const owner = JSON.parse(fs.readFileSync('./database/owner.json'))
 
-import './config.js'
+const store = makeInMemoryStore({ logger: pino().child({ level: 'silent', stream: 'store' }) })
 
-const stripAnsiCodes = (t) => String(t).replace(/\x1b\[[0-9;]*m/g, '')
-for (const level of ['log', 'info', 'debug']) {
-    const original = console[level].bind(console)
-    console[level] = (...args) => {
-        if (typeof args[0] === 'string' && /^\[LOG\] Emoji(DB| versions)/.test(args[0])) return
+const WA_WEB_VERSION = Object.freeze([2, 3000, 1058029178])
+const MAX_PAIRING_RETRIES = 5
+const MAX_RECONNECT_RETRIES = 10
+const MAX_SENT_MESSAGE_CACHE = 500
 
-        if (typeof args[0] === 'string' && stripAnsiCodes(args[0]) === 'Update config.js') {
-            return original(chalk.gray('[ CONFIG ] config.js dimuat ulang'))
+const sentMessageCache = new Map()
+
+function cacheSentMessage(key, message) {
+    if (!key?.id || !message) return
+    const cacheKey = `${key.remoteJid || ''}:${key.id}`
+    sentMessageCache.set(cacheKey, message)
+    if (sentMessageCache.size > MAX_SENT_MESSAGE_CACHE) {
+        const oldestKey = sentMessageCache.keys().next().value
+        if (oldestKey) sentMessageCache.delete(oldestKey)
+    }
+}
+
+async function lookupStoredMessage(key) {
+    if (!key?.id) return undefined
+    const cacheKey = `${key.remoteJid || ''}:${key.id}`
+    if (sentMessageCache.has(cacheKey)) {
+        return sentMessageCache.get(cacheKey)
+    }
+    try {
+        if (store && typeof store.loadMessage === 'function' && key.remoteJid) {
+            const loaded = await store.loadMessage(key.remoteJid, key.id)
+            if (loaded?.message) return loaded.message
         }
-        original(...args)
-    }
+    } catch {}
+    return undefined
 }
 
-import chalk from 'chalk'
-import qrcodeTerminal from 'qrcode-terminal'
-import { Boom } from '@hapi/boom'
-import os from 'os'
-import readline from 'readline'
-import fs from 'fs'
-import path from 'path'
-import { SESSION_DIR } from './lib/core/runtime.js'
-
-import {
-    useMultiFileAuthState,
-    DisconnectReason
-} from '@whiskeysockets/baileys'
-
-import { initDatabase } from './lib/core/runtime.js'
-import { cuteContent } from './lib/security/access-control.js'
-import { applyButtonMode } from './lib/core/button-mode.js'
-import { startCoupleReminder, primaryPrefix } from './lib/core/plugin-engine.js'
-import { syncPlatformCache } from './lib/core/runtime.js'
-import { initLidOwners, sleep, formatWib } from './lib/core/runtime.js'
-import { openSessionStore, closeSessionStore } from './lib/system/session-store.js'
-import { startSessionCleaner } from './lib/system/session-cleaner.js'
-import { startDailyLimitReset } from './lib/system/daily-limit-reset.js'
-import { startPremiumReminder, startReminders, startMealReminder, startSewaWatcher, onCall } from './lib/security/access-control.js'
-import { createSocket, serialize, onGroupParticipants, richToText, captureViewOnceRaw } from './lib/platform/whatsapp/client.js'
-import { warmLid } from './lib/utils/jid.js'
-import { startSessionBackup, cleanSessionFiles } from './lib/system/session-backup.js'
-import { startTelegram } from './lib/platform/telegram/client.js'
-import { startDiscord, userJid as dcUserJid } from './lib/platform/discord/client.js'
-import { applyConfigChanges } from './lib/utils/file.js'
-import { invalidateMeta, replyCardFor, sendReplyCard } from './lib/platform/whatsapp/client.js'
-import { startOptimizer, startConnectionWatchdog, createFloodGuard, backoffDelay, rememberMessage, opt, createSendQueue } from './lib/core/runtime.js'
-import { startHealthMonitor, healthDisconnected, healthConnected } from './lib/system/health.js'
-
-if (process.argv.includes('--clean-session')) {
-    const { found, files, failed } = cleanSessionFiles()
-    if (!found) {
-        console.log('Folder session tidak ditemukan.')
-    } else {
-        console.log(`Selesai: ${files} file sesi dihapus${failed ? ` (${failed} gagal dihapus)` : ''}. creds.json dan kunci lain tetap utuh.`)
-        console.log('Jalankan bot lagi. Sesi dibuat ulang otomatis saat ada pesan masuk (beberapa pesan pertama bisa tertunda).')
-    }
-    process.exit(0)
+function isValidRecipientJid(jid) {
+    if (typeof jid !== 'string') return false
+    const trimmed = jid.trim()
+    if (!trimmed) return false
+    return /^[^@\s]+@(s\.whatsapp\.net|g\.us|lid|newsletter|broadcast)$/.test(trimmed)
 }
 
-const yangBacaHomo = [`
-⠄⠄⠄⢰⣧⣼⣯⠄⣸⣠⣶⣶⣦⣾⠄⠄⠄⠄⡀⠄⢀⣿⣿⠄⠄⠄⢸⡇⠄⠄
-⠄⠄⠄⣾⣿⠿⠿⠶⠿⢿⣿⣿⣿⣿⣦⣤⣄⢀⡅⢠⣾⣛⡉⠄⠄⠄⠸⢀⣿⠄
-⠄⠄⢀⡋⣡⣴⣶⣶⡀⠄⠄⠙⢿⣿⣿⣿⣿⣿⣴⣿⣿⣿⢃⣤⣄⣀⣥⣿⣿⠄
-⠄⠄⢸⣇⠻⣿⣿⣿⣧⣀⢀⣠⡌⢻⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⣿⣿⣿⠄
-⠄⢀⢸⣿⣷⣤⣤⣤⣬⣙⣛⢿⣿⣿⣿⣿⣿⣿⡿⣿⣿⡍⠄⠄⢀⣤⣄⠉⠋⣰
-⠄⣼⣖⣿⣿⣿⣿⣿⣿⣿⣿⣿⢿⣿⣿⣿⣿⣿⢇⣿⣿⡷⠶⠶⢿⣿⣿⠇⢀⣤
-⠘⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣽⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣷⣶⣥⣴⣿⡗
-⢀⠈⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠄
-⢸⣿⣦⣌⣛⣻⣿⣿⣧⠙⠛⠛⡭⠅⠒⠦⠭⣭⡻⣿⣿⣿⣿⣿⣿⣿⣿⡿⠃⠄
-⠘⣿⣿⣿⣿⣿⣿⣿⣿⡆⠄⠄⠄⠄⠄⠄⠄⠄⠹⠈⢋⣽⣿⣿⣿⣿⣵⣾⠃⠄
-⠄⠘⣿⣿⣿⣿⣿⣿⣿⣿⠄⣴⣿⣶⣄⠄⣴⣶⠄⢀⣾⣿⣿⣿⣿⣿⣿⠃⠄⠄
-⠄⠄⠈⠻⣿⣿⣿⣿⣿⣿⡄⢻⣿⣿⣿⠄⣿⣿⡀⣾⣿⣿⣿⣿⣛⠛⠁⠄⠄⠄
-⠄⠄⠄⠄⠈⠛⢿⣿⣿⣿⠁⠞⢿⣿⣿⡄⢿⣿⡇⣸⣿⣿⠿⠛⠁⠄⠄⠄⠄⠄
-⠄⠄⠄⠄⠄⠄⠄⠉⠻⣿⣿⣾⣦⡙⠻⣷⣾⣿⠃⠿⠋⠁⠄⠄⠄⠄⠄⢀⣠⣴
-⣿⣿⣿⣶⣶⣮⣥⣒⠲⢮⣝⡿⣿⣿⡆⣿⡿⠃⠄⠄⠄⠄⠄⠄⠄⣠⣴⣿⣿⣿
-`, `
-⣿⣿⣷⡁⢆⠈⠕⢕⢂⢕⢂⢕⢂⢔⢂⢕⢄⠂⣂⠂⠆⢂⢕⢂⢕⢂⢕⢂⢕⢂
-⣿⣿⣿⡷⠊⡢⡹⣦⡑⢂⢕⢂⢕⢂⢕⢂⠕⠔⠌⠝⠛⠶⠶⢶⣦⣄⢂⢕⢂⢕
-⣿⣿⠏⣠⣾⣦⡐⢌⢿⣷⣦⣅⡑⠕⠡⠐⢿⠿⣛⠟⠛⠛⠛⠛⠡⢷⡈⢂⢕⢂
-⠟⣡⣾⣿⣿⣿⣿⣦⣑⠝⢿⣿⣿⣿⣿⣿⡵⢁⣤⣶⣶⣿⢿⢿⢿⡟⢻⣤⢑⢂
-⣾⣿⣿⡿⢟⣛⣻⣿⣿⣿⣦⣬⣙⣻⣿⣿⣷⣿⣿⢟⢝⢕⢕⢕⢕⢽⣿⣿⣷⣔
-⣿⣿⠵⠚⠉⢀⣀⣀⣈⣿⣿⣿⣿⣿⣿⣿⣿⣿⣗⢕⢕⢕⢕⢕⢕⣽⣿⣿⣿⣿
-⢷⣂⣠⣴⣾⡿⡿⡻⡻⣿⣿⣴⣿⣿⣿⣿⣿⣿⣷⣵⣵⣵⣷⣿⣿⣿⣿⣿⣿⡿
-⢌⠻⣿⡿⡫⡪⡪⡪⡪⣺⣿⣿⣿⣿⣿⠿⠿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃
-⠣⡁⠹⡪⡪⡪⡪⣪⣾⣿⣿⣿⣿⠋⠐⢉⢍⢄⢌⠻⣿⣿⣿⣿⣿⣿⣿⣿⠏⠈
-⡣⡘⢄⠙⣾⣾⣾⣿⣿⣿⣿⣿⣿⡀⢐⢕⢕⢕⢕⢕⡘⣿⣿⣿⣿⣿⣿⠏⠠⠈
-⠌⢊⢂⢣⠹⣿⣿⣿⣿⣿⣿⣿⣿⣧⢐⢕⢕⢕⢕⢕⢅⣿⣿⣿⣿⡿⢋⢜⠠⠈
-⠄⠁⠕⢝⡢⠈⠻⣿⣿⣿⣿⣿⣿⣿⣷⣕⣑⣑⣑⣵⣿⣿⣿⡿⢋⢔⢕⣿⠠⠈
-⠨⡂⡀⢑⢕⡅⠂⠄⠉⠛⠻⠿⢿⣿⣿⣿⣿⣿⣿⣿⣿⡿⢋⢔⢕⢕⣿⣿⠠⠈
-⠄⠪⣂⠁⢕⠆⠄⠂⠄⠁⡀⠂⡀⠄⢈⠉⢍⢛⢛⢛⢋⢔⢕⢕⢕⣽⣿⣿⠠⠈
-`, `
-⣿⡇⠘⡇⢀⣶⣶⠄⠈⣾⡟⢂⣿⣿⣿⣿⣿⣿⡿⢉⢾⢃⣿⣿⡟⣸⢸⣿⣿⣸
-⣿⢸⣦⢧⢸⣿⣿⢱⠄⠄⣇⣼⣿⣿⣿⣿⣿⢟⣼⣿⡯⠸⣿⢳⢱⡏⣼⣿⢇⣿
-⡏⣾⢽⣼⢸⣿⣿⡘⣆⢀⠛⣿⣿⣿⣿⡿⣫⣾⣿⣿⢇⣿⠂⢌⡾⡇⣿⡿⢸⣿
-⢧⣿⠄⢹⢸⣿⣿⣷⣭⢸⡄⣿⣿⣿⢋⣵⣿⣿⡿⠟⡨⡡⠄⣾⣿⡆⣭⡇⣿⣿
-⣼⡏⡀⠄⢀⢿⣿⣿⡟⣾⡇⣿⡿⣡⢁⣿⣿⣫⡶⢃⡵⣡⣿⣮⡻⡇⣿⢸⣮⢿
-⣿⡇⣧⢠⠸⡎⡍⡭⢾⡏⣧⢋⢾⠏⣼⣿⣿⠿⣵⣾⣕⠿⣿⣿⣷⢡⠏⣾⣿⣿
-⣿⠁⣿⠈⠄⠄⢃⢹⡀⠸⢸⢿⠸⢰⢻⢿⣟⢁⣀⠄⠄⠉⠒⢝⢿⠸⣴⣿⣿⣿
-⡍⠇⣿⣷⢰⢰⢸⠄⡃⡆⠈⠈⡀⡌⠠⠸⠃⣿⣏⡳⢷⢄⡀⠄⠄⠰⣿⣿⣿⣿
-⡇⠄⠸⣿⢸⣿⣶⡄⣇⠃⡇⡄⡇⠁⠃⠄⠈⢊⠻⠿⣿⣿⣿⣦⠄⠘⣿⣿⣿⣿
-⡇⠄⠄⢻⣸⣿⣿⠏⡙⢸⣇⣡⢰⢀⠄⠄⠄⠈⡁⢱⢈⢿⣿⡿⡄⣰⣶⣿⣿⣿
-⡇⠄⠄⠄⢻⣿⡿⢰⡇⠆⠲⠶⣝⠾⠸⢴⢠⠄⠇⢸⢸⠄⡶⡜⣽⣿⣿⣿⣿⢏
-⠁⠄⠄⠄⠄⢿⡇⠧⢣⣸⣦⣄⣀⠁⠓⢸⣄⠸⢀⠄⡀⡀⡪⣽⣿⣿⢿⣿⢟⣬
-⠄⠄⠄⠄⠄⠈⢧⠯⢸⣿⣿⣿⡿⠰⣷⠄⣿⣇⡿⠄⡀⠦⣰⣿⡿⣱⣿⡏⢾⣫
-⠄⠄⠄⠄⠄⠄⠈⣌⢌⢿⣿⣿⠇⠼⢃⢠⢇⣻⣧⣿⡡⣸⣿⠿⢁⡟⢁⣳⣿⣿
-⠄⠄⠄⠄⠄⠄⠄⠄⠳⢝⣒⣒⠰⣘⣴⡧⠿⣿⣛⡯⣱⡿⣫⢎⣪⣎⣿⣧⢻⠿
-`, `
-⣿⣯⣿⣟⣟⡼⣿⡼⡿⣷⣿⣿⣿⠽⡟⢋⣿⣿⠘⣼⣷⡟⠻⡿⣷⡼⣝⡿⡾⣿
-⣿⣿⣿⣿⢁⣵⡇⡟⠀⣿⣿⣿⠇⠀⡇⣴⣿⣿⣧⣿⣿⡇⠀⢣⣿⣷⣀⡏⢻⣿
-⣿⣿⠿⣿⣿⣿⠷⠁⠀⠛⠛⠋⠀⠂⠹⠿⠿⠿⠿⠿⠉⠁⠀⠘⠛⠛⠛⠃⢸⣯
-⣿⡇⠀⣄⣀⣀⣈⣁⠈⠉⠃⠀⠀⠀⠀⠀⠀⠀⠀⠠⠎⠈⠀⣀⣁⣀⣀⡠⠈⠉
-⣿⣯⣽⡿⢟⡿⠿⠛⠛⠿⣶⣄⠀⠀⠀⠀⠀⠀⠈⢠⣴⣾⠛⠛⠿⠻⠛⠿⣷⣶
-⣿⣿⣿⠀⠀⠀⣿⡿⣶⣿⣫⠉⠀⠀⠀⠀⠀⠀⠀⠈⠰⣿⠿⠾⣿⡇⠀⠀⢺⣿
-⣿⣿⠻⡀⠀⠀⠙⠏⠒⡻⠃⠀⠀⠀⠀⣀⠀⠀⠀⠀⠀⠐⡓⢚⠟⠁⠀⠀⡾⢫
-⣿⣿⠀⠀⡀⠀⠀⡈⣉⡀⡠⣐⣅⣽⣺⣿⣯⡡⣴⣴⣔⣠⣀⣀⡀⢀⡀⡀⠀⣸
-⣿⣿⣷⣿⣟⣿⡿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢻⢾⣷⣿
-⣿⣿⣟⠫⡾⠟⠫⢾⠯⡻⢟⡽⢶⢿⣿⣿⡛⠕⠎⠻⠝⠪⢖⠝⠟⢫⠾⠜⢿⣿
-⣿⣿⣿⠉⠀⠀⠀⠀⠈⠀⠀⠀⠀⣰⣋⣀⣈⣢⠀⠀⠀⠀⠀⠀⠀⠀⠀⣐⢸⣿
-⣿⣿⣿⣆⠀⠀⠀⠀⠀⠀⠀⠀⢰⣿⣿⣿⣿⣿⣧⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⣿
-⣿⣿⣿⣿⣦⡔⠀⠀⠀⠀⠀⠀⢻⣿⡿⣿⣿⢽⣿⠀⠀⠀⠀⠀⠀⠀⣠⣾⣿⣿
-⣿⣿⣿⣿⣿⣿⣶⣤⣀⠀⠀⠀⠘⠛⢅⣙⣙⠿⠉⠀⠀⠀⢀⣠⣴⣿⣿⣿⣿⣿
-⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⣄⣅⠀⠓⠀⠀⣀⣠⣴⣺⣿⣿⣿⣿⣿⣿⣿⣿
-`, `
-⠄⠄⠄⠄⠄⠄⠄⠄⠄⠄⠄⠄⠄⣀⣠⣤⣶⣶⣶⣤⣄⣀⣀⠄⠄⠄⠄⠄
-⠄⠄⠄⠄⠄⠄⠄⠄⣀⣤⣤⣶⣿⣿⣿⣿⣿⣿⣿⣟⢿⣿⣿⣿⣶⣤⡀⠄
-⠄⠄⠄⠄⠄⠄⢀⣼⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣜⠿⠿⣿⣿⣧⢓
-⠄⠄⠄⠄⠄⡠⢛⣿⣿⣿⡟⣿⣿⣽⣋⠻⢻⣿⣿⣿⣿⡻⣧⡠⣭⣭⣿⡧
-⠄⠄⠄⠄⠄⢠⣿⡟⣿⢻⠃⣻⣨⣻⠿⡀⣝⡿⣿⣿⣷⣜⣜⢿⣝⡿⡻⢔
-⠄⠄⠄⠄⠄⢸⡟⣷⢿⢈⣚⣓⡡⣻⣿⣶⣬⣛⣓⣉⡻⢿⣎⠢⠻⣴⡾⠫
-⠄⠄⠄⠄⠄⢸⠃⢹⡼⢸⣿⣿⣿⣦⣹⣿⣿⣿⠿⠿⠿⠷⣎⡼⠆⣿⠵⣫
-⠄⠄⠄⠄⠄⠈⠄⠸⡟⡜⣩⡄⠄⣿⣿⣿⣿⣶⢀⢀⣿⣷⣿⣿⡐⡇⡄⣿
-⠄⠄⠄⠄⠄⠄⠄⠄⠁⢶⢻⣧⣖⣿⣿⣿⣿⣿⣿⣿⣿⡏⣿⣇⡟⣇⣷⣿
-⠄⠄⠄⠄⠄⠄⠄⠄⠄⢸⣆⣤⣽⣿⡿⠿⠿⣿⣿⣦⣴⡇⣿⢨⣾⣿⢹⢸
-⠄⠄⠄⠄⠄⠄⠄⠄⠄⢸⣿⠊⡛⢿⣿⣿⣿⣿⡿⣫⢱⢺⡇⡏⣿⣿⣸⡼
-⠄⠄⠄⠄⠄⠄⠄⠄⠄⢸⡿⠄⣿⣷⣾⡍⣭⣶⣿⣿⡌⣼⣹⢱⠹⣿⣇⣧
-⠄⠄⠄⠄⠄⠄⠄⠄⠄⣼⠁⣤⣭⣭⡌⢁⣼⣿⣿⣿⢹⡇⣭⣤⣶⣤⡝⡼
-⠄⣀⠤⡀⠄⠄⠄⠄⠄⡏⣈⡻⡿⠃⢀⣾⣿⣿⣿⡿⡼⠁⣿⣿⣿⡿⢷⢸
-⢰⣷⡧⡢⠄⠄⠄⠄⠠⢠⡛⠿⠄⠠⠬⠿⣿⠭⠭⢱⣇⣀⣭⡅⠶⣾⣷⣶
-⠈⢿⣿⣧⠄⠄⠄⠄⢀⡛⠿⠄⠄⠄⠄⢠⠃⠄⠄⡜⠄⠄⣤⢀⣶⣮⡍⣴
-⠄⠈⣿⣿⡀⠄⠄⠄⢩⣝⠃⠄⠄⢀⡄⡎⠄⠄⠄⠇⠄⠄⠅⣴⣶⣶⠄⣶
-`, `
-⡏⠉⠉⠉⠉⠉⠉⠋⠉⠉⠉⠉⠉⠉⠋⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠙⠉⠉⠉⠹
-⡇⢸⣿⡟⠛⢿⣷⠀⢸⣿⡟⠛⢿⣷⡄⢸⣿⡇⠀⢸⣿⡇⢸⣿⡇⠀⢸⣿⡇⠀
-⡇⢸⣿⣧⣤⣾⠿⠀⢸⣿⣇⣀⣸⡿⠃⢸⣿⡇⠀⢸⣿⡇⢸⣿⣇⣀⣸⣿⡇⠀
-⡇⢸⣿⡏⠉⢹⣿⡆⢸⣿⡟⠛⢻⣷⡄⢸⣿⡇⠀⢸⣿⡇⢸⣿⡏⠉⢹⣿⡇⠀
-⡇⢸⣿⣧⣤⣼⡿⠃⢸⣿⡇⠀⢸⣿⡇⠸⣿⣧⣤⣼⡿⠁⢸⣿⡇⠀⢸⣿⡇⠀
-⣇⣀⣀⣀⣀⣀⣀⣄⣀⣀⣀⣀⣀⣀⣀⣠⣀⡈⠉⣁⣀⣄⣀⣀⣀⣠⣀⣀⣀⣰
-⣇⣿⠘⣿⣿⣿⡿⡿⣟⣟⢟⢟⢝⠵⡝⣿⡿⢂⣼⣿⣷⣌⠩⡫⡻⣝⠹⢿⣿⣷
-⡆⣿⣆⠱⣝⡵⣝⢅⠙⣿⢕⢕⢕⢕⢝⣥⢒⠅⣿⣿⣿⡿⣳⣌⠪⡪⣡⢑⢝⣇
-⡆⣿⣿⣦⠹⣳⣳⣕⢅⠈⢗⢕⢕⢕⢕⢕⢈⢆⠟⠋⠉⠁⠉⠉⠁⠈⠼⢐⢕⢽
-⡗⢰⣶⣶⣦⣝⢝⢕⢕⠅⡆⢕⢕⢕⢕⢕⣴⠏⣠⡶⠛⡉⡉⡛⢶⣦⡀⠐⣕⢕
-⡝⡄⢻⢟⣿⣿⣷⣕⣕⣅⣿⣔⣕⣵⣵⣿⣿⢠⣿⢠⣮⡈⣌⠨⠅⠹⣷⡀⢱⢕
-⡝⡵⠟⠈⢀⣀⣀⡀⠉⢿⣿⣿⣿⣿⣿⣿⣿⣼⣿⢈⡋⠴⢿⡟⣡⡇⣿⡇⡀⢕
-⡝⠁⣠⣾⠟⡉⡉⡉⠻⣦⣻⣿⣿⣿⣿⣿⣿⣿⣿⣧⠸⣿⣦⣥⣿⡇⡿⣰⢗⢄
-⠁⢰⣿⡏⣴⣌⠈⣌⠡⠈⢻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣬⣉⣉⣁⣄⢖⢕⢕⢕
-⡀⢻⣿⡇⢙⠁⠴⢿⡟⣡⡆⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣵⣵⣿
-⡻⣄⣻⣿⣌⠘⢿⣷⣥⣿⠇⣿⣿⣿⣿⣿⣿⠛⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿
-⣷⢄⠻⣿⣟⠿⠦⠍⠉⣡⣾⣿⣿⣿⣿⣿⣿⢸⣿⣦⠙⣿⣿⣿⣿⣿⣿⣿⣿⠟
-⡕⡑⣑⣈⣻⢗⢟⢞⢝⣻⣿⣿⣿⣿⣿⣿⣿⠸⣿⠿⠃⣿⣿⣿⣿⣿⣿⡿⠁⣠
-⡝⡵⡈⢟⢕⢕⢕⢕⣵⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿⠿⠋⣀⣈⠙
-⡝⡵⡕⡀⠑⠳⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⢉⡠⡲⡫⡪⡪⡣
-`, `
-⠄⣾⣿⡇⢸⣿⣿⣿⠄⠈⣿⣿⣿⣿⠈⣿⡇⢹⣿⣿⣿⡇⡇⢸⣿⣿⡇⣿⣿⣿
-⢠⣿⣿⡇⢸⣿⣿⣿⡇⠄⢹⣿⣿⣿⡀⣿⣧⢸⣿⣿⣿⠁⡇⢸⣿⣿⠁⣿⣿⣿
-⢸⣿⣿⡇⠸⣿⣿⣿⣿⡄⠈⢿⣿⣿⡇⢸⣿⡀⣿⣿⡿⠸⡇⣸⣿⣿⠄⣿⣿⣿
-⢸⣿⡿⠷⠄⠿⠿⠿⠟⠓⠰⠘⠿⣿⣿⡈⣿⡇⢹⡟⠰⠦⠁⠈⠉⠋⠄⠻⢿⣿
-⢨⡑⠶⡏⠛⠐⠋⠓⠲⠶⣭⣤⣴⣦⣭⣥⣮⣾⣬⣴⡮⠝⠒⠂⠂⠘⠉⠿⠖⣬
-⠈⠉⠄⡀⠄⣀⣀⣀⣀⠈⢛⣿⣿⣿⣿⣿⣿⣿⣿⣟⠁⣀⣤⣤⣠⡀⠄⡀⠈⠁
-⠄⠠⣾⡀⣾⣿⣧⣼⣿⡿⢠⣿⣿⣿⣿⣿⣿⣿⣿⣧⣼⣿⣧⣼⣿⣿⢀⣿⡇⠄
-⡀⠄⠻⣷⡘⢿⣿⣿⡿⢣⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣜⢿⣿⣿⡿⢃⣾⠟⢁⠈
-⢃⢻⣶⣬⣿⣶⣬⣥⣶⣿⣿⣿⣿⣿⣿⢿⣿⣿⣿⣿⣿⣷⣶⣶⣾⣿⣷⣾⣾⢣
-⡄⠈⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣼⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡏⠘
-⣿⡐⠘⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⢠⢃
-⣿⣷⡀⠈⠻⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠿⢿⣿⣿⣿⣿⣿⣿⣿⡿⠋⢀⠆⣼
-⣿⣿⣷⡀⠄⠈⠛⢿⣿⣿⣿⣿⣷⣶⣶⣶⣶⣶⣿⣿⣿⣿⣿⠿⠋⠠⠂⢀⣾⣿
-⣿⣿⣿⣧⠄⠄⢵⢠⣈⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⢋⡁⢰⠏⠄⠄⣼⣿⣿
-⢻⣿⣿⣿⡄⢢⠨⠄⣯⠄⠄⣌⣉⠛⠻⠟⠛⢋⣉⣤⠄⢸⡇⣨⣤⠄⢸⣿⣿⣿
-`];
-
-const GRADIENT = [[216, 27, 96], [255, 105, 180], [255, 179, 209], [179, 224, 255], [56, 182, 255]]
-
-function hslToRgb(h, s, l) {
-    const k = (n) => (n + h / 30) % 12
-    const a = s * Math.min(l, 1 - l)
-    const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
-    return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)]
-}
-
-function randomGradient() {
-    const base = Math.random() * 360
-    const total = 4 + Math.floor(Math.random() * 3)
-    const step = 35 + Math.random() * 90
-    const sat = 0.65 + Math.random() * 0.3
-    const lig = 0.58 + Math.random() * 0.14
-    return Array.from({ length: total }, (_, i) => hslToRgb((base + i * step) % 360, sat, lig))
-}
-
-function rainbow(i, grad = GRADIENT) {
-    const n = grad.length
-    const pos = ((((i % 63) + 63) % 63) / 63) * n
-    const a = grad[Math.floor(pos) % n]
-    const b = grad[(Math.floor(pos) + 1) % n]
-    const t = pos - Math.floor(pos)
-    return a.map((v, k) => Math.round(v + (b[k] - v) * t))
-}
-
-function rainbowText(text, seed = Math.random() * 256, spread = 3, grad = GRADIENT) {
-    return String(text)
-        .split('\n')
-        .map((line, y) => {
-            let out = ''
-            let x = 0
-            for (const ch of line) {
-                if (ch === ' ') { out += ch; x++; continue }
-                const [r, g, b] = rainbow(seed + (x + y * 2) / spread * 3, grad)
-                out += `\x1b[38;2;${r};${g};${b}m${ch}`
-                x++
-            }
-            return out + '\x1b[0m'
-        })
-        .join('\n')
-}
-
-function randomAscii() {
-    return yangBacaHomo[Math.floor(Math.random() * yangBacaHomo.length)]
-}
-
-global.yangBacaHomo = yangBacaHomo
-global.rainbowText = rainbowText
-global.randomRainbowText = (text) => rainbowText(text, Math.random() * 63, 3, randomGradient())
-global.randomAscii = randomAscii
-
-const NOISY_LOGS = [
-    'Closing session',
-    'Opening session',
-    'Removing old closed session',
-    'Migrating session',
-    'Session already closed',
-    'Session already open',
-    'Closing open session in favor of incoming prekey bundle'
-]
-
-const DECRYPT_LOGS = [
-    'Failed to decrypt message with any known session',
-    'Session error:',
-    'Bad MAC'
-]
-let decryptFailCount = 0
-let decryptFailLastShown = 0
-for (const level of ['log', 'info', 'warn', 'error']) {
-    const original = console[level].bind(console)
-    console[level] = (...args) => {
-        const first = args[0]
-        if (typeof first === 'string') {
-            if (NOISY_LOGS.some(t => first.includes(t))) return
-            if (DECRYPT_LOGS.some(t => first.includes(t))) {
-                decryptFailCount++
-                const now = Date.now()
-                if (now - decryptFailLastShown > 60_000) {
-                    decryptFailLastShown = now
-                    original(`[ SESSION ] ${decryptFailCount}x pesan gagal didekripsi (Bad MAC), log detail disembunyikan. Kalau terus berulang: ketik .clearsession, atau hentikan bot lalu jalankan: npm run clean-session (tanpa logout). Pastikan HANYA SATU proses bot yang jalan.`)
-                    decryptFailCount = 0
-                }
-                return
-            }
-        }
-        original(...args)
-    }
-}
-
-function fmtDuration(sec) {
-    sec = Math.max(0, Math.floor(sec))
-    const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600)
-    const m = Math.floor(sec % 3600 / 60), s = sec % 60
-    return [d && `${d}d`, (d || h) && `${h}h`, (d || h || m) && `${m}m`, `${s}s`].filter(Boolean).join(' ')
-}
-
-function fmtBytes(b) {
-    const u = ['B', 'KB', 'MB', 'GB', 'TB']
-    let i = 0
-    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++ }
-    return `${b.toFixed(i ? 2 : 0)} ${u[i]}`
-}
-
-function bar(pct, width = 20) {
-    pct = Math.min(100, Math.max(0, pct))
-    const fill = Math.round(width * pct / 100)
-    return '█'.repeat(fill) + '░'.repeat(width - fill) + ` ${pct.toFixed(0)}%`
-}
-
-function scanPlugins(dir) {
-    let files = 0, cats = 0
-    const walk = (d, top) => {
-        let list = []
-        try { list = fs.readdirSync(d, { withFileTypes: true }) } catch { return }
-        for (const e of list) {
-            const full = path.join(d, e.name)
-            if (e.isDirectory()) { if (top) cats++; walk(full, false) }
-            else if (e.name.endsWith('.js')) files++
-        }
-    }
-    walk(dir, true)
-    return { files, cats }
-}
-
-function showLoadingLogs() {
-    return new Promise((resolve) => {
-        console.log(
-            chalk.hex('#FFB3D1')('[ STARTING ] ') +
-            chalk.white.bold(`Welcome In Terminal ${global.namebot || 'Bot'}!`)
+function sanitizeSendOptions(options) {
+    if (!options || typeof options !== 'object') return {}
+    const clean = { ...options }
+    // Hapus opsi usang/non-standar yang tidak valid di protokol Baileys modern
+    if ('userAgent' in clean) delete clean.userAgent
+    // Validasi quoted message: harus memiliki key (remoteJid & id) serta message
+    if ('quoted' in clean) {
+        const q = clean.quoted
+        const validQuoted = Boolean(
+            q &&
+            typeof q === 'object' &&
+            q.key &&
+            typeof q.key.id === 'string' &&
+            q.key.id.length > 0 &&
+            typeof q.key.remoteJid === 'string' &&
+            q.key.remoteJid.length > 0 &&
+            q.message &&
+            typeof q.message === 'object'
         )
+        if (!validQuoted) {
+            delete clean.quoted
+        }
+    }
+    return clean
+}
 
-        setTimeout(() => {
-            const name = global.namebot || 'Bot'
+function unwrapMessageContainer(rawMessage) {
+    let msg = rawMessage
+    let depth = 0
+    while (msg && typeof msg === 'object' && depth < 5) {
+        depth++
+        if (msg.ephemeralMessage?.message) {
+            msg = msg.ephemeralMessage.message
+            continue
+        }
+        if (msg.viewOnceMessage?.message) {
+            msg = msg.viewOnceMessage.message
+            continue
+        }
+        if (msg.viewOnceMessageV2?.message) {
+            msg = msg.viewOnceMessageV2.message
+            continue
+        }
+        if (msg.viewOnceMessageV2Extension?.message) {
+            msg = msg.viewOnceMessageV2Extension.message
+            continue
+        }
+        if (msg.documentWithCaptionMessage?.message) {
+            msg = msg.documentWithCaptionMessage.message
+            continue
+        }
+        break
+    }
+    return msg
+}
 
-            let pkg = {}
-            try { pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8')) } catch {}
-            const cpus = os.cpus() || []
-            const total = os.totalmem(), free = os.freemem(), used = total - free
-            const mem = process.memoryUsage()
-            const platforms = typeof PLATFORM !== 'undefined'
-                ? [PLATFORM.wa && 'WhatsApp', PLATFORM.tg && 'Telegram', PLATFORM.dc && 'Discord'].filter(Boolean).join(' + ')
-                : 'WhatsApp'
-            const prefixes = (Array.isArray(global.prefix) ? global.prefix : [global.prefix])
-                .map(p => p === '' ? '(tanpa prefix)' : p).join('  ')
+function getChatTypeLabel(jid) {
+    if (typeof jid !== 'string') return 'unknown'
+    if (jid === 'status@broadcast') return 'status'
+    if (jid.endsWith('@g.us')) return 'group'
+    if (jid.endsWith('@newsletter')) return 'newsletter'
+    return 'private'
+}
 
-            const plug = scanPlugins('./plugins')
-            let sessionOk = false
-            try { sessionOk = fs.existsSync(path.join(SESSION_DIR, 'creds.json')) } catch {}
-            let dbFiles = 0
-            try { dbFiles = fs.readdirSync('./database').filter(f => f.endsWith('.json')).length } catch {}
-            const dbOk = fs.existsSync('./database')
-            const mark = (ok) => ok ? '✔' : '✘'
+function extractCommandName(m, cmdPrefix = '.') {
+    if (!m || !m.message) return null
+    const text = (typeof m.body === 'string' && m.body) || (typeof m.text === 'string' && m.text) || ''
+    const trimmed = text.trim()
+    if (!trimmed.startsWith(cmdPrefix)) return null
+    const cmd = trimmed.slice(cmdPrefix.length).trim().split(/\s+/)[0]?.toLowerCase()
+    return cmd || null
+}
 
-            const text = `${randomAscii()}
+let activeSocket = null
+let socketGeneration = 0
+let isConnecting = false
+let pairingInProgress = false
+let pairingRequestedForGen = -1
+let activePairingPhone = null
+let reconnectTimer = null
+let reconnectAttempts = 0
+let pairingFailureCount = 0
+let sewaInterval = null
+let hasStartedSpinner = false
+let connectionStage = 'IDLE'
 
-✰      [ 乃ㄖㄒ   爪ㄩㄥㄒ丨ᗪ乇ᐯ︎丨匚乇 ]      ✰
-Welcome to ${name} - Powered by Node.js
---------------------------------------------
+// Optional test hooks (no-op in production; allows deterministic verification without mutating runtime)
+let _testHooks = null
+function __setTestHooks(hooks) {
+    _testHooks = hooks || null
+}
 
-[  B O T   I N F O  ]
-Bot : ${name} v${pkg.version || '-'}
-Creator : ${global.ownername || 'YannRzy Tech'}
-Platform : ${platforms}
-Mode : WhatsApp ${global.public?.whatsapp === true ? 'Public' : 'Self'} | Telegram ${global.public?.telegram === true ? 'Public' : 'Self'} | Discord ${global.public?.discord === true ? 'Public' : 'Self'}
-Prefix : ${prefixes}
-Owner : ${(global.owners || []).length} nomor
-Waktu : ${formatWib(Date.now())}
---------------------------------------------
+function validateWAWebVersionCompatibility(version = WA_WEB_VERSION, baileysMod = baileys) {
+    if (
+        !Array.isArray(version) ||
+        version.length !== 3 ||
+        version[0] !== 2 ||
+        !Number.isInteger(version[1]) || version[1] < 3000 ||
+        !Number.isInteger(version[2]) || Number.isNaN(version[2]) || version[2] <= 0
+    ) {
+        throw new Error(`[VERSION ERROR] Format versi WhatsApp Web tidak valid: ${JSON.stringify(version)}. Format wajib [2, 3000, <revision>].`)
+    }
 
-[  S Y S T E M   I N F O  ]
-Platform : ${os.platform()}
-Release : ${os.release()}
-Architecture : ${os.arch()}
-Hostname : ${os.hostname()}
-CPU : ${(cpus[0]?.model || 'unknown').replace(/\s+/g, ' ').trim()}
-Core : ${cpus.length} core
-Node.js : ${process.version}
-Total Memory : ${(total / 1024 / 1024).toFixed(2)} MB
-Free Memory : ${(free / 1024 / 1024).toFixed(2)} MB
-RAM Usage : ${bar(used / total * 100)}
-Heap : ${fmtBytes(mem.heapUsed)} dipakai bot (RSS ${fmtBytes(mem.rss)})
-Uptime : ${os.uptime().toFixed(0)} Seconds (${fmtDuration(os.uptime())})
-PID : ${process.pid}
---------------------------------------------
+    if (!baileysMod || (typeof baileysMod.default !== 'function' && typeof baileysMod.makeWASocket !== 'function')) {
+        throw new Error('[VERSION ERROR] Library Baileys (cantarelllaa) tidak mengekspor makeWASocket yang valid.')
+    }
 
-[  C O M P O N E N T   C H E C K  ]
-${mark(true)} Config : config.js dimuat
-${mark(dbOk)} Database : ${dbFiles} file data siap
-${mark(plug.files > 0)} Plugins : ${plug.files} file di ${plug.cats} kategori
-${mark(true)} Session : ${sessionOk ? 'ditemukan, login otomatis' : 'belum ada, butuh pairing'}
-${mark(true)} Anti-ban : antrean kirim + anti flood aktif
-${mark(true)} Watchdog : auto reconnect aktif
---------------------------------------------
+    if (typeof baileysMod.generateRegistrationNode === 'function' && typeof baileysMod.initAuthCreds === 'function') {
+        const testConfig = {
+            ...(baileysMod.DEFAULT_CONNECTION_CONFIG || {}),
+            version: [...version],
+            browser: baileysMod.Browsers ? baileysMod.Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4']
+        }
+        const regNode = baileysMod.generateRegistrationNode(baileysMod.initAuthCreds(), testConfig)
+        const appVer = regNode?.userAgent?.appVersion
+        if (
+            !appVer ||
+            Number(appVer.primary) !== version[0] ||
+            Number(appVer.secondary) !== version[1] ||
+            Number(appVer.tertiary) !== version[2]
+        ) {
+            throw new Error(
+                `[VERSION ERROR] Versi WhatsApp Web [${version.join(', ')}] tidak kompatibel dengan Baileys terpasang (appVersion mismatch: ${JSON.stringify(appVer)}).`
+            )
+        }
+    }
 
-${randomAscii()}
-═══════════════════════════════════════════════
-L O A D I N G . . .
-`
-            console.log(rainbowText(text))
-            resolve()
-        }, 1000)
+    return [...version]
+}
+
+function normalizePhoneNumber(input) {
+    if (input === null || input === undefined) return null
+    let cleaned = String(input).replace(/\D/g, '')
+    if (!cleaned) return null
+    if (cleaned.startsWith('0')) {
+        cleaned = '62' + cleaned.slice(1)
+    }
+    if (cleaned.length < 10 || cleaned.length > 16) {
+        return null
+    }
+    return cleaned
+}
+
+function isSocketOpen(sock) {
+    if (!sock || !sock.ws) return false
+    if (sock.ws.isClosed || sock.ws.isClosing) return false
+    return Boolean(sock.ws.isOpen || sock.ws.socket?.readyState === 1)
+}
+
+function askQuestion(promptText) {
+    if (_testHooks && typeof _testHooks.askQuestion === 'function') {
+        return _testHooks.askQuestion(promptText)
+    }
+    return new Promise((resolve) => {
+        let answered = false
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout,
+            terminal: false
+        })
+        if (promptText) {
+            process.stdout.write(promptText)
+        }
+        rl.question('', (answer) => {
+            answered = true
+            rl.close()
+            resolve(answer)
+        })
+        rl.on('close', () => {
+            if (!answered) resolve(null)
+        })
+        rl.on('SIGINT', () => {
+            rl.close()
+            process.exit(0)
+        })
     })
 }
 
-const isTTY = Boolean(process.stdout.isTTY)
-const LOADING_TEXT = 'Loading qr code, tunggu sebentar'
-const DOT_FRAMES = ['.', '..', '...']
-const FRAME_INTERVAL = 400
+async function resolvePairingPhoneNumber() {
+    if (activePairingPhone) return activePairingPhone
 
-const info = (text) => chalk.hex('#B3E0FF')(`[ INFO ] ${text}`)
-
-let loadingTimer = null
-let renderedLines = 0
-
-function startQrLoading() {
-    stopQrLoading()
-
-    if (!isTTY) {
-        console.log(info(`${LOADING_TEXT}...`))
-        return
+    const configured = process.env.PAIRING_NUMBER || global.pairingNumber
+    if (configured) {
+        const normalized = normalizePhoneNumber(configured)
+        if (normalized) {
+            activePairingPhone = normalized
+            console.log(color(`[PAIRING] Menggunakan nomor terkonfigurasi: ${activePairingPhone}`, 'cyan'))
+            return activePairingPhone
+        }
+        console.log(color(`[PAIRING] Nomor terkonfigurasi tidak valid (${configured}), beralih ke input manual.`, 'yellow'))
     }
 
-    let frame = 0
-    const draw = () => {
-        const dots = DOT_FRAMES[frame++ % DOT_FRAMES.length].padEnd(3)
-        process.stdout.write(`\r\x1b[2K${info(LOADING_TEXT + dots)}`)
+    connectionStage = 'AWAITING_PHONE'
+    for (let attempt = 1; attempt <= 5; attempt++) {
+        console.log('')
+        console.log(color('Masukkan nomor WhatsApp untuk Pairing Code', 'cyan'))
+        console.log(color('Contoh: 628xxxxxxxxxx', 'yellow'))
+        console.log('')
+        const raw = await askQuestion('Nomor: ')
+        if (raw === null) {
+            console.error(color('[PAIRING] Input stdin ditutup sebelum nomor dimasukkan. Membatalkan pairing.', 'red'))
+            return null
+        }
+        const normalized = normalizePhoneNumber(raw)
+        if (normalized) {
+            activePairingPhone = normalized
+            console.log(color(`[PAIRING] Nomor valid: ${activePairingPhone}. Menyiapkan socket WhatsApp...`, 'green'))
+            return activePairingPhone
+        }
+        console.log(color(`[PAIRING] Nomor tidak valid ("${String(raw).trim()}"). Gunakan format internasional 10-16 digit tanpa tanda +/spasi (Contoh: 628xxxxxxxxxx).`, 'red'))
     }
-
-    draw()
-    loadingTimer = setInterval(draw, FRAME_INTERVAL)
+    console.error(color('[PAIRING] Terlalu banyak input nomor tidak valid. Membatalkan pairing.', 'red'))
+    return null
 }
 
-function stopQrLoading() {
-    if (!loadingTimer) return
-    clearInterval(loadingTimer)
-    loadingTimer = null
-    process.stdout.write('\r\x1b[2K')
-}
-
-function clearQr() {
-    stopQrLoading()
-    if (!isTTY || !renderedLines) {
-        renderedLines = 0
-        return
+function cleanupActiveSocket(reasonLabel = 'cleanup') {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
     }
-    process.stdout.write(`\x1b[${renderedLines}A\x1b[0J`)
-    renderedLines = 0
-}
-
-function showQr(qr) {
-    clearQr()
-
-    qrcodeTerminal.generate(qr, { small: true }, (code) => {
-        const block = `${code.replace(/\n$/, '')}\n${info('Scan lewat WhatsApp > Perangkat tertaut. QR berganti otomatis tiap beberapa detik.')}`
-        console.log(block)
-        renderedLines = block.split('\n').length
-    })
-}
-
-const PALETTE = {
-    pinkTua: '#D81B60',
-    pinkMuda: '#FFB3D1',
-    pinkTerang: '#FF69B4',
-    biruMuda: '#B3E0FF',
-    biruLangit: '#38B6FF'
-}
-const pinkTua = (t) => chalk.hex(PALETTE.pinkTua)(t)
-const pinkMuda = (t) => chalk.hex(PALETTE.pinkMuda)(t)
-const pinkTerang = (t) => chalk.hex(PALETTE.pinkTerang).bold(t)
-const biruMuda = (t) => chalk.hex(PALETTE.biruMuda)(t)
-const biruLangit = (t) => chalk.hex(PALETTE.biruLangit).bold(t)
-const cyan = pinkTerang
-const yellow = pinkMuda
-const magenta = pinkTua
-const white = (t) => chalk.white(t)
-const greenBold = biruLangit
-
-let rl = null
-
-function getPrompt() {
-    if (!rl) rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false })
-    return rl
-}
-
-function ask(question) {
-
-    console.log(yellow(`${question} ➜`))
-    return new Promise(resolve => getPrompt().question('', (answer) => resolve(answer.trim())))
-}
-
-function closePrompt() {
-    if (rl) {
-        rl.close()
-        rl = null
+    const oldSock = activeSocket
+    activeSocket = null
+    pairingInProgress = false
+    if (!oldSock) return
+    try {
+        const events = [
+            'connection.update',
+            'creds.update',
+            'messages.upsert',
+            'messages.update',
+            'contacts.update',
+            'groups.update',
+            'group-participants.update',
+            'call'
+        ]
+        for (const evName of events) {
+            try { oldSock.ev?.removeAllListeners?.(evName) } catch {}
+        }
+    } catch {}
+    try {
+        if (oldSock.ws && !oldSock.ws.isClosed && !oldSock.ws.isClosing) {
+            oldSock.ws.close()
+        }
+    } catch {}
+    if (global.Furina === oldSock) {
+        global.Furina = null
     }
+    console.log(color(`[SOCKET] Socket lama dibersihkan (${reasonLabel}).`, 'yellow'))
 }
 
-const onlyDigits = (input) => input.replace(/[^0-9]/g, '')
-
-function normalizeNumber(num) {
-    return onlyDigits(num).replace(/^0/, '62')
-}
-
-const BOX_WIDTH = 36
-const stripAnsi = (t) => String(t).replace(/\x1b\[[0-9;]*m/g, '')
-
-function box(lines) {
-    console.log('')
-    console.log(magenta(`┌${'─'.repeat(BOX_WIDTH + 2)}┐`))
-    for (const line of lines) {
-        const pad = Math.max(0, BOX_WIDTH - stripAnsi(line).length)
-        console.log(magenta('│ ') + line + ' '.repeat(pad) + magenta(' │'))
-    }
-    console.log(magenta(`└${'─'.repeat(BOX_WIDTH + 2)}┘`))
-}
-
-const validNumber = (value) => value.length >= 8
-const validText = (value) => value.length > 0
-
-const SETUP_STEPS = [
-    {
-        id: 'owners',
-        question: 'Nomor WhatsApp Owner (ex: 628xxx):',
-        isMissing: () => !Array.isArray(global.owners) || !global.owners.some(n => onlyDigits(String(n ?? '')).length >= 8),
-        normalize: normalizeNumber,
-        valid: validNumber,
-        assign: (value) => { global.owners = [value] },
-        change: (value) => ({ op: 'value', key: 'owners', value: [value] })
-    },
-    {
-        id: 'ownername',
-        question: 'Nama Owner:',
-        isMissing: () => !String(global.ownername || '').trim(),
-        normalize: (value) => value.trim(),
-        valid: validText,
-        assign: (value) => { global.ownername = value },
-        change: (value) => ({ op: 'value', key: 'ownername', value })
-    },
-    {
-        id: 'nomorbot',
-        question: 'Nomor WhatsApp Bot (ex: 628xxx):',
-        isMissing: () => !String(global.nomorbot || '').trim(),
-        normalize: normalizeNumber,
-        valid: validNumber,
-        assign: (value) => { global.nomorbot = value },
-        change: (value) => ({ op: 'value', key: 'nomorbot', value })
-    }
-]
-
-async function askUntilValid(step) {
-    while (true) {
-        const value = step.normalize(await ask(step.question))
-        if (step.valid(value)) return value
-        console.log(chalk.red('[ ! ] Jawaban gak valid atau kosong, coba lagi.'))
-    }
-}
-
-async function collectOwnerConfig() {
-    const pending = SETUP_STEPS.filter(step => step.isMissing())
-    if (!pending.length) return
-
-    box([
-        cyan('Lengkapi data'),
-        white('Mulai dari melengkapi informasi dasar')
-    ])
-
-    const answers = []
-
-    for (const step of pending) {
-        answers.push({ step, value: await askUntilValid(step) })
-    }
-
-    answers.forEach(({ step, value }) => step.assign(value))
-
-    const changes = answers.map(({ step, value }) => step.change(value))
-    applyConfigChanges(changes)
-
-    console.log(greenBold('[ OK ] Data setup tersimpan'))
-}
-
-async function chooseLinkMethod() {
-    // global.session.usePairingCode (config.js): true = pairing, false = QR, selain itu tanya di terminal
-    const fixed = global.session?.usePairingCode
-    if (typeof fixed === 'boolean') {
-        return fixed ? { method: 'pairing', number: normalizeNumber(global.nomorbot) } : { method: 'qr' }
-    }
-    box([
-        cyan('Pilih Metode Menautkan Perangkat'),
-        white('1. Scan QR Code'),
-        white('2. Pairing Code')
-    ])
-
-    let choice = await ask('Pilih metode (1 atau 2):')
-
-    if (choice.trim() === '2') {
-        return { method: 'pairing', number: normalizeNumber(global.nomorbot) }
-    }
-
-    return { method: 'qr' }
-}
-
-const NEWSLETTER_IDS = [
-    '120363380388430434@newsletter',
-    '120363308894748175@newsletter'
-]
-
-async function followNewsletters(sock) {
-    if (typeof sock?.newsletterFollow !== 'function') return
-    for (const jid of NEWSLETTER_IDS) {
-        try {
-            await sock.newsletterFollow(jid)
-        } catch {}
-        await new Promise(r => setTimeout(r, 1500))
-    }
-}
-
-console.clear()
-
-process.on('uncaughtException', console.error)
-process.on('unhandledRejection', (reason) => {
-
-    console.log(chalk.red('[ UNHANDLED REJECTION ]'), reason?.message || reason)
-})
-
-initDatabase()
-startOptimizer()
-
-Object.defineProperty(global, 'selfmode', { get: () => global.public?.whatsapp !== true, configurable: true })
-
-const tgToken = () => String(global.telegram?.token || '').trim()
-const dcToken = () => String(global.discord?.token || process.env.DISCORD_TOKEN || '').trim()
-
-function resolvePlatforms() {
-    const want = { wa: global.platforms?.whatsapp !== false, tg: global.platforms?.telegram !== false, dc: global.platforms?.discord !== false }
-    const apply = (v) => {
-        v = String(v || '').toLowerCase().replace(/^--/, '')
-        if (['wa', 'whatsapp'].includes(v)) { want.wa = true; want.tg = false; want.dc = false; return true }
-        if (['tg', 'telegram'].includes(v)) { want.wa = false; want.tg = true; want.dc = false; return true }
-        if (['dc', 'discord'].includes(v)) { want.wa = false; want.tg = false; want.dc = true; return true }
-        if (['both', 'all'].includes(v)) { want.wa = true; want.tg = true; want.dc = true; return true }
+function scheduleReconnect(reasonTag, { isPairingFlow = false, immediateMs = null } = {}) {
+    if (reconnectTimer) {
+        console.log(color(`[RECONNECT] Reconnect sudah dijadwalkan, melewati duplikasi (${reasonTag}).`, 'yellow'))
         return false
     }
-    const fromCli = process.argv.slice(2).some(apply)
-    if (!fromCli) apply(process.env.PLATFORM)
 
-    if (want.tg && !tgToken()) {
-        console.log(chalk.hex('#FFB3D1')('[ TELEGRAM ] Token kosong, Telegram dilewati. Isi global.telegram.token di config.js.'))
-        want.tg = false
+    if (isPairingFlow) {
+        if (pairingFailureCount >= MAX_PAIRING_RETRIES) {
+            console.error(color(`[PAIRING] Batas maksimum percobaan pairing (${MAX_PAIRING_RETRIES}x) tercapai (${reasonTag}). Menghentikan retry otomatis agar tidak terjadi loop error 428.`, 'red'))
+            return false
+        }
+    } else {
+        reconnectAttempts++
+        if (reconnectAttempts > MAX_RECONNECT_RETRIES) {
+            console.error(color(`[RECONNECT] Batas maksimum reconnect (${MAX_RECONNECT_RETRIES}x) tercapai (${reasonTag}). Menghentikan retry otomatis.`, 'red'))
+            return false
+        }
     }
-    if (want.dc && !dcToken()) {
-        console.log(chalk.hex('#FFB3D1')('[ DISCORD ] Token kosong, Discord dilewati. Isi global.discord.token di config.js (atau env DISCORD_TOKEN).'))
-        want.dc = false
-    }
-    if (!want.wa && !want.tg && !want.dc) {
-        console.log(chalk.red('[ ! ] Tidak ada platform yang aktif. Aktifkan WhatsApp atau isi token Telegram / Discord di config.js.'))
-        process.exit(1)
-    }
-    return want
-}
 
-const PLATFORM = resolvePlatforms()
+    const attemptNum = isPairingFlow ? Math.max(1, pairingFailureCount) : Math.max(1, reconnectAttempts)
+    const backoffMs = immediateMs !== null
+        ? immediateMs
+        : (_testHooks && typeof _testHooks.reconnectDelayMs === 'number'
+            ? _testHooks.reconnectDelayMs
+            : Math.min(15000, 2000 * attemptNum))
 
-const blue = (t) => chalk.hex('#B3E0FF')(t)
-const green = (t) => chalk.hex('#38B6FF')(t)
-const red = (t) => chalk.red(t)
-
-let linkMethod = null
-let linkNumber = null
-
-let bootPromise = null
-
-const boot = () => bootPromise ||= (async () => {
-    await showLoadingLogs()
-
-    if (PLATFORM.wa) await collectOwnerConfig()
-})()
-
-let currentSock = null
-let reconnectTimer = null
-
-const conn = { state: 'closed', since: Date.now(), attempts: 0, halted: false }
-
-const setConn = (state) => { conn.state = state; conn.since = Date.now() }
-
-const onFlood = createFloodGuard()
-
-const toSec = (t) => (typeof t === 'number' ? t : t?.toNumber ? t.toNumber() : Number(t) || 0)
-
-const BOOT_TS = Math.floor(Date.now() / 1000)
-const BOOT_GRACE_SEC = 3
-
-const connState = () => ({
-    state: conn.state,
-    since: conn.since,
-    sock: currentSock,
-    registered: !!currentSock?.authState?.creds?.registered,
-    reconnectPending: !!reconnectTimer,
-    halted: conn.halted,
-    attempts: conn.attempts
-})
-
-const forceReconnect = async () => {
-    closeSocket(currentSock)
-    currentSock = null
-    setConn('closed')
-    scheduleRestart(0)
-}
-
-if (PLATFORM.wa) {
-    startConnectionWatchdog({ getState: connState, onStuck: forceReconnect })
-    startHealthMonitor({ getState: connState, restart: forceReconnect })
-}
-
-function closeSocket(sock) {
-    if (!sock) return
-    try { sock.ev.removeAllListeners('connection.update') } catch {}
-    try { sock.ev.removeAllListeners('messages.upsert') } catch {}
-    try { sock.ev.removeAllListeners('group-participants.update') } catch {}
-    try { sock.ev.removeAllListeners('groups.update') } catch {}
-    try { sock.ev.removeAllListeners('creds.update') } catch {}
-    try { sock.end(undefined) } catch {}
-}
-
-function scheduleRestart(delay = 0) {
-    if (reconnectTimer) return
+    console.log(color(`[RECONNECT] Menjadwalkan koneksi ulang dalam ${backoffMs}ms (alasan: ${reasonTag}, percobaan: ${attemptNum}/${isPairingFlow ? MAX_PAIRING_RETRIES : MAX_RECONNECT_RETRIES})...`, 'yellow'))
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null
-        startBot().catch(e => {
-            console.log(red(`[ ERROR ] Gagal menyambung ulang: ${e.message}`))
-            setConn('closed')
-            scheduleRestart(backoffDelay(conn.attempts++))
+        DinzID().catch((err) => {
+            console.error(color(`[RECONNECT] Gagal memulai ulang DinzID: ${err?.message || err}`, 'red'))
         })
-    }, delay)
+    }, backoffMs)
+    return true
 }
 
-async function startBot() {
-    await boot()
-
-    closeSocket(currentSock)
-    currentSock = null
-
-    const { handler } = await import('./lib/handler.js')
-    // compact = key digabung per tipe (folder session ringkas); false = bawaan Baileys (1 file per key)
-    const { state, saveCreds } = global.session?.compact === false
-        ? await useMultiFileAuthState(SESSION_DIR)
-        : openSessionStore(SESSION_DIR)
-    setConn('connecting')
-    let sock = await createSocket(state)
-    currentSock = sock
-    global.sock = sock
-
-    global.botSentIds = global.botSentIds || new Set()
-    const track = (id) => {
-        if (!id) return
-        global.botSentIds.add(id)
-        if (global.botSentIds.size > 1000) global.botSentIds.delete(global.botSentIds.values().next().value)
+function getPairingState() {
+    return {
+        socketGeneration,
+        hasActiveSocket: Boolean(activeSocket),
+        isConnecting,
+        pairingInProgress,
+        pairingRequestedForGen,
+        activePairingPhone,
+        reconnectAttempts,
+        pairingFailureCount,
+        hasPendingReconnect: Boolean(reconnectTimer),
+        connectionStage,
+        waWebVersion: [...WA_WEB_VERSION]
     }
-    const rawSend = sock.sendMessage.bind(sock)
-    const enqueue = createSendQueue()
-    sock.enqueueSend = (jid, fn) => enqueue(jid, fn)
-    const selfJid = () => sock.decodeJid(sock.user?.id)
-    sock.sendMessage = async (jid, content, options) => {
+}
 
-        const card = replyCardFor(sock, jid, content, options)
-        if (card) {
-            const sentCard = await sendReplyCard(sock, jid, content.text, card)
-            track(sentCard?.key?.id)
-            return sentCard
+function __resetPairingStateForTests() {
+    cleanupActiveSocket('test-reset')
+    socketGeneration = 0
+    isConnecting = false
+    pairingInProgress = false
+    pairingRequestedForGen = -1
+    activePairingPhone = null
+    reconnectAttempts = 0
+    pairingFailureCount = 0
+    connectionStage = 'IDLE'
+    if (sewaInterval) {
+        clearInterval(sewaInterval)
+        sewaInterval = null
+    }
+    hasStartedSpinner = false
+}
+
+require('./Furina.js')
+nocache('../Furina.js', module => console.log(color('[ CHANGE ]', 'green'), color(`'${module}'`, 'green'), 'Updated'))
+
+async function DinzID() {
+    if (isConnecting) {
+        console.log(color('[SOCKET] Inisialisasi koneksi masih berjalan, mencegah pembuatan socket ganda.', 'yellow'))
+        return activeSocket
+    }
+
+    isConnecting = true
+    const currentGen = ++socketGeneration
+    let pairingFallbackTimer = null
+
+    try {
+        const startupDelayMs = _testHooks && typeof _testHooks.startupDelayMs === 'number' ? _testHooks.startupDelayMs : 0
+        if (startupDelayMs > 0) await delay(startupDelayMs)
+
+        // Pastikan tidak ada socket lama yang masih terbuka sebelum membuat socket baru
+        cleanupActiveSocket(`before-connect-gen-${currentGen}`)
+
+        const authDir = (_testHooks && _testHooks.sessionDir) || `./${sessionName}`
+        const authLoader = (_testHooks && _testHooks.useMultiFileAuthState) || useMultiFileAuthState
+        const { saveCreds, state } = await authLoader(authDir)
+
+        const isRegistered = Boolean(state?.creds?.registered && state?.creds?.me?.id)
+
+        // Jika pairing sebelumnya terputus di tengah jalan (registered=false tapi creds.me terlanjur terisi),
+        // reset hanya field in-memory me/pairingCode agar Baileys mengirim RegistrationNode, bukan LoginNode (penyebab 401/428 loop),
+        // TANPA menghapus folder session/auth.
+        if (!isRegistered && state?.creds && (state.creds.me || state.creds.pairingCode)) {
+            console.log(color('[AUTH] Terdeteksi sisa state pairing belum selesai (session belum valid/terdaftar). Menormalkan state registrasi tanpa menghapus folder session.', 'yellow'))
+            state.creds.me = undefined
+            state.creds.pairingCode = undefined
+            state.creds.registered = false
+            try { await saveCreds() } catch {}
         }
-        cuteContent(content)
-        applyButtonMode(content)
 
-        const light = jid === selfJid() || jid === 'status@broadcast' || !!(content && (content.edit || content.delete || content.react))
-        const sent = await enqueue(jid, () => rawSend(jid, content, options), { skip: light })
-        track(sent?.key?.id)
-        rememberMessage(sent?.key?.id, sent?.message)
-        return sent
-    }
-    const rawRelay = sock.relayMessage?.bind(sock)
-    if (rawRelay) {
-        sock.relayMessage = async (jid, message, opts = {}) => {
-            track(opts?.messageId)
-            rememberMessage(opts?.messageId, message)
-            return rawRelay(jid, message, opts)
-        }
-    }
+        // Validasi WA Web Version yang ditentukan secara ketat — JANGAN pernah menimpa secara diam-diam dengan fetchLatestBaileysVersion()
+        const targetVersion = (_testHooks && _testHooks.waWebVersionOverride !== undefined)
+            ? _testHooks.waWebVersionOverride
+            : WA_WEB_VERSION
+        const version = validateWAWebVersionCompatibility(targetVersion, baileys)
+        console.log(color(`[SYSTEM] WhatsApp Web Version: [${version.join(', ')}] (fixed, kompatibel dengan cantarelllaa)`, 'cyan'))
 
-    let latestQr = null
-
-    const _seenStatus = new Set()
-    const _wait = (ms) => new Promise(r => setTimeout(r, ms))
-    const _statusOk = (m) => {
-        const k = m?.key, msg = m?.message
-        if (!k?.id || k.remoteJid !== 'status@broadcast' || k.fromMe || !k.participant && !k.participantAlt) return false
-        if (!msg || msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) return false
-        return true
-    }
-
-    sock.autoReadSW = async (m) => {
-        if (!global.features?.autoStory || !_statusOk(m)) return
-        try {
-            const key = m.key
-            const who = key.participant || key.participantAlt
-            await sock.sendReceipt('status@broadcast', who, [key.id], 'read')
-                .catch(() => sock.readMessages([key]))
-            console.log(`👁️ Auto read status dari ${String(who).split('@')[0]}`)
-        } catch (e) {
-            console.error('Auto read status error:', e)
-        }
-    }
-
-    sock.autoReactSW = async (m) => {
-        if (!global.features?.autoStory || !_statusOk(m)) return
-        try {
-            const key = m.key
-            const emoji = global.features?.storyEmoji || '💦'
-            await _wait(800 + Math.random() * 1200)
-            const me = sock.decodeJid ? sock.decodeJid(sock.user?.id) : selfJid()
-            const statusJidList = [...new Set([key.participant, key.participantAlt, me, selfJid()].filter(Boolean))]
-            await sock.sendMessage('status@broadcast', { react: { text: emoji, key } }, { statusJidList })
-            console.log(`😀 Auto reacted to status with ${emoji}`)
-        } catch (e) {
-            console.error('Auto react error:', e)
-        }
-    }
-
-    const handleStatus = (raw) => {
-        if (!_statusOk(raw) || _seenStatus.has(raw.key.id)) return
-        _seenStatus.add(raw.key.id)
-        if (_seenStatus.size > 500) _seenStatus.delete(_seenStatus.values().next().value)
-        sock.autoReadSW(raw).catch(() => {})
-        sock.autoReactSW(raw).catch(() => {})
-    }
-
-    sock.autoReadChat = async (m) => {
-        try {
-            const jid = m.key?.remoteJid || ''
-            const isGroup = jid.endsWith('@g.us')
-            const isPrivate = jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')
-            if ((isGroup || isPrivate) && global.features?.autoAction) {
-                await sock.readMessages([m.key])
+        // Ambil & validasi nomor telepon SEBELUM membuat socket agar WebSocket tidak timeout/tertutup saat menunggu input user!
+        if (!isRegistered && pairingCode) {
+            const targetPhone = await resolvePairingPhoneNumber()
+            if (!targetPhone) {
+                console.error(color('[PAIRING] Nomor telepon tidak tersedia. Proses koneksi dihentikan dengan aman.', 'red'))
+                return null
             }
-        } catch (e) {
-            console.error('Auto read chat error:', e)
+        } else if (isRegistered) {
+            console.log(color(`[AUTH] Session valid ditemukan di "${authDir}" (${state.creds.me.id}). Menyambungkan langsung tanpa meminta nomor/pairing code...`, 'cyan'))
         }
-    }
 
-    const _presTimers = new Map()
-    sock.autoPresence = async (m) => {
-        try {
-            const jid = m.key?.remoteJid || ''
-            if (!jid || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
-            const t = !!global.features?.autoAction, r = !!global.features?.autoRecordVn
-            if (!t && !r) return
-            const state = t && r ? (Math.random() < 0.5 ? 'composing' : 'recording') : (r ? 'recording' : 'composing')
-            await sock.sendPresenceUpdate(state, jid)
-            clearTimeout(_presTimers.get(jid))
-            _presTimers.set(jid, setTimeout(() => {
-                _presTimers.delete(jid)
-                sock.sendPresenceUpdate('paused', jid).catch(() => {})
-            }, 2000 + Math.floor(Math.random() * 2000)))
-        } catch (e) {
+        const msgRetryCounterCache = new NodeCache()
+        connectionStage = 'CONNECTING'
 
-        }
-    }
-
-    sock.ev.on('creds.update', saveCreds)
-
-    sock.ev.on('messages.upsert', ({ messages, type }) => {
-
-        for (const raw of messages || []) captureViewOnceRaw(sock, raw)
-        for (const raw of messages || []) if (raw?.key?.remoteJid === 'status@broadcast') handleStatus(raw)
-        const BTN = /^(interactiveResponseMessage|buttonsResponseMessage|listResponseMessage|templateButtonReplyMessage)$/
-        if (type !== 'notify' && !(type === 'append' && (messages || []).some(r => !r?.key?.fromMe && Object.keys(r?.message || {}).some(k => BTN.test(k))))) return
-        const maxAge = opt().maxMsgAgeSec
-        const now = Math.floor(Date.now() / 1000)
-
-        for (const raw of messages || []) {
-            if (!raw?.key) continue
-            const chat = raw.key.remoteJid || 'unknown'
-
-            if (raw.messageStubType && chat.endsWith('@g.us')) {
-                for (const hook of [...(global.xGroupHooks?.stub?.values?.() || [])]) {
-                    Promise.resolve().then(() => hook(sock, raw)).catch(e => console.error('[GROUP HOOK]', e?.message))
+        const socketFactory = (_testHooks && _testHooks.makeWASocket) || makeWASocket
+        const Furina = socketFactory({
+            version,
+            logger: pino({ level: 'silent' }),
+            printQRInTerminal: !pairingCode, // popping up QR in terminal log
+            mobile: useMobile, // mobile api (prone to bans)
+            browser: Browsers ? Browsers.ubuntu('Chrome') : [ "Ubuntu", "Chrome", "22.04.4" ],
+            patchMessageBeforeSending: (message) => {
+                const requiresPatch = !!(
+                    message.buttonsMessage ||
+                    message.templateMessage ||
+                    message.listMessage
+                );
+                if (requiresPatch) {
+                    message = {
+                        viewOnceMessage: {
+                            message: {
+                                messageContextInfo: {
+                                    deviceListMetadataVersion: 2,
+                                    deviceListMetadata: {},
+                                },
+                                ...message,
+                            },
+                        },
+                    };
                 }
+                return message;
+            },
+            auth: {
+                creds: state.creds,
+                keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "silent" }).child({ level: "fatal" })),
+            },
+            connectTimeoutMs: 60000,
+            keepAliveIntervalMs: 30000,
+            emitOwnEvents: true,
+            fireInitQueries: true,
+            generateHighQualityLinkPreview: true,
+            syncFullHistory: false,
+            markOnlineOnConnect: true,
+            shouldSyncHistoryMessage: msg => {
+                console.log(color(`\u001B[32mMemuat Chat [${msg.progress || 0}%]\u001B[39m`, 'blue'));
+                return !!msg.syncType;
+            },
+            getMessage: async (key) => {
+                return await lookupStoredMessage(key);
+            },
+            msgRetryCounterCache, // Resolve waiting messages
+            maxMsgRetryCount: 3, // Batasi retry pesan agar tidak infinite loop
+            defaultQueryTimeoutMs: undefined, // for this issues https://github.com/WhiskeySockets/Baileys/issues/276
+        })
+
+        activeSocket = Furina
+        global.Furina = Furina
+        Furina.public = true // Aktifkan mode publik segera sebelum listener messages.upsert dipasang
+        Furina.decodeJid = (jid) => {
+            if (!jid) return jid
+            if (/:\d+@/gi.test(jid)) {
+                let decode = jidDecode(jid) || {}
+                return (decode.user && decode.server && decode.user + '@' + decode.server) || jid
             }
-
-            if (chat === 'status@broadcast') continue
-            if (type !== 'notify' && (raw.key.fromMe || !Object.keys(raw.message || {}).some(k => BTN.test(k)))) continue
-
-            const ts = toSec(raw.messageTimestamp)
-            if (ts && maxAge && now - ts > maxAge) continue
-
-            if (ts && ts < BOOT_TS - BOOT_GRACE_SEC) continue
-
-            if (!raw.key.fromMe) sock.autoReadChat(raw).catch(() => {})
-
-            if (!raw.key.fromMe) sock.autoPresence(raw).catch(() => {})
-
-            onFlood(chat, async () => {
-                try {
-                    await warmLid(sock, raw)
-                    await handler(sock, serialize(sock, raw))
-                } catch (e) {
-                    console.log(red(`[ ERROR ] messages.upsert: ${e.message}`))
-                }
-            })
-        }
-    })
-
-    sock.ev.on('group-participants.update', (update) => {
-        invalidateMeta(update?.id)
-        onGroupParticipants(sock, update)
-    })
-
-    sock.ev.on('call', (calls) => { onCall(sock, calls).catch(() => {}) })
-
-    sock.ev.on('groups.update', (updates) => {
-        for (const u of updates || []) invalidateMeta(u?.id)
-    })
-
-    sock.ev.on('connection.update', async (update) => {
-
-        if (sock !== currentSock) return
-
-        const { connection, lastDisconnect, qr } = update
-
-        if (qr && !sock.authState.creds.registered) {
-            latestQr = qr
-            if (linkMethod === 'qr') showQr(qr)
+            return jid
         }
 
-        if (connection === 'close') {
-            clearQr()
-            setConn('closed')
-            const reason = new Boom(lastDisconnect?.error)?.output?.statusCode
-
-            console.log(reason === DisconnectReason.restartRequired
-                ? blue('[ KONEKSI ] Pairing diterima, memulai ulang...')
-                : red(`[ KONEKSI ] Terputus (${reason})`))
-
-            closeSocket(sock)
-            currentSock = null
-
-            if (reason === DisconnectReason.loggedOut) {
-
-                console.log(red('[ LOGOUT ] Session logout/tidak valid, menghapus folder session...'))
-                try { closeSessionStore(SESSION_DIR) } catch {}
-                try { fs.rmSync(path.resolve(SESSION_DIR), { recursive: true, force: true }) } catch {}
-                linkMethod = null
-                scheduleRestart(2000)
-            } else if (reason === DisconnectReason.forbidden || reason === 403) {
-
-                console.log(red('[ BANNED? ] WhatsApp menolak akun ini (403). Bot dihentikan agar tidak mencoba berulang.'))
-                console.log(red('             Buka WhatsApp di HP: cek apakah ada pesan pembatasan / "Minta peninjauan", tunggu beberapa jam, lalu jalankan ulang.'))
-                conn.halted = true
-            } else if (reason === DisconnectReason.connectionReplaced) {
-
-                console.log(red('[ KONEKSI ] Session dipakai instance lain (440). Matikan instance lain lalu restart bot.'))
-                conn.halted = true
-            } else {
-                if (reason !== DisconnectReason.restartRequired) console.log(blue('[ RECONNECT ] Menyambungkan ulang...'))
-
-                scheduleRestart(reason === DisconnectReason.restartRequired ? 0 : backoffDelay(conn.attempts++))
+        const clearPairingFallbackTimer = () => {
+            if (pairingFallbackTimer) {
+                clearTimeout(pairingFallbackTimer)
+                pairingFallbackTimer = null
             }
-
-            healthDisconnected({ code: reason, attempts: conn.attempts, halted: conn.halted })
         }
 
-        if (connection === 'open') {
-            clearQr()
-            conn.attempts = 0
-            conn.halted = false
-            setConn('open')
-            console.log(green('[ SUCCESS ] Bot berhasil terhubung'))
-            await sleep(5000)
-            if (sock !== currentSock) return
-            await initLidOwners(sock)
-            startSessionBackup()
-            startSessionCleaner()
-            syncPlatformCache(sock).catch(() => {})
-            startPremiumReminder(() => global.sock)
-            startReminders(() => global.sock)
-            startMealReminder(() => global.sock)
-            startSewaWatcher(() => global.sock)
-            startDailyLimitReset()
-            startCoupleReminder(() => global.sock)
-            await healthConnected(sock).catch(() => null)
-            followNewsletters(sock).catch(() => {})
-        }
-    })
-
-    if (!sock.authState.creds.registered) {
-        if (!linkMethod) {
-            const link = await chooseLinkMethod()
-            linkMethod = link.method
-            linkNumber = link.number
-        }
-
-        if (linkMethod === 'pairing') {
-            console.log(blue('[ INFO ] Meminta pairing code...'))
+        // 1. Daftarkan creds.update PERTAMA KALI sebelum pairing/event lain agar session & pairing creds selalu tersimpan
+        Furina.ev.on('creds.update', async () => {
+            if (currentGen !== socketGeneration) return
             try {
-
-                await sleep(3000)
-                const code = await sock.requestPairingCode(linkNumber, global.paircode)
-                const shown = String(code).replace(/(.{4})(?=.)/g, '$1-')
-                box([
-                    cyan('Kode Pairing'),
-                    chalk.hex('#38B6FF').bold(shown),
-                    white('WhatsApp > Perangkat tertaut >'),
-                    white('Tautkan dengan nomor telepon')
-                ])
-            } catch (e) {
-                console.log(red(`[ ERROR ] Gagal mendapatkan pairing code: ${e?.message || e}`))
+                await saveCreds()
+            } catch (err) {
+                console.error(color(`[AUTH] Gagal menyimpan credentials: ${err?.message || err}`, 'red'))
             }
-        } else if (latestQr) {
-            showQr(latestQr)
-        } else {
-            startQrLoading()
+        })
+
+        store.bind(Furina.ev)
+
+        richfix.install(Furina)
+        const _sendMessage = Furina.sendMessage.bind(Furina)
+        Furina.sendMessage = async (jid, content, options = {}) => {
+            const targetType = getChatTypeLabel(jid)
+            if (!isValidRecipientJid(jid)) {
+                const err = new Boom(`JID penerima tidak valid: ${String(jid)}`, { statusCode: 400 })
+                console.error(color(`[MSG:SEND_FAIL] Target tidak valid (type=${targetType}): ${err.message}`, 'red'))
+                throw err
+            }
+            if (!content || typeof content !== 'object') {
+                const err = new Boom('Payload pesan harus berupa objek yang valid', { statusCode: 400 })
+                console.error(color(`[MSG:SEND_FAIL] Payload tidak valid (type=${targetType}): ${err.message}`, 'red'))
+                throw err
+            }
+            if (!isSocketOpen(Furina)) {
+                const err = new Boom('Socket tertutup saat mencoba mengirim pesan', { statusCode: DisconnectReason.connectionClosed })
+                console.error(color(`[MSG:SEND_FAIL] Socket tertutup (type=${targetType}, gen=${currentGen}): ${err.message}`, 'red'))
+                throw err
+            }
+
+            const cleanOpts = sanitizeSendOptions(options)
+            try {
+                const result = await _sendMessage(jid, content, cleanOpts)
+                if (result?.key && result?.message) {
+                    cacheSentMessage(result.key, result.message)
+                }
+                const sentId = result?.key?.id || 'unknown'
+                console.log(color(`[MSG:SEND_OK] type=${targetType} id=${sentId} quoted=${Boolean(cleanOpts.quoted)}`, 'green'))
+                return result
+            } catch (err) {
+                const status = err?.output?.statusCode || err?.statusCode || 'unknown'
+                const reason = err?.message || String(err)
+                console.error(color(`[MSG:SEND_FAIL] type=${targetType} status=${status} reason=${reason}`, 'red'))
+                throw err
+            }
+        }
+
+        // Fungsi permintaan pairing code yang terproteksi (anti-duplikat, anti-socket-tertutup, anti-crash)
+        const triggerPairingCode = async (triggerSource) => {
+            if (currentGen !== socketGeneration || activeSocket !== Furina) {
+                console.log(color(`[PAIRING] Mengabaikan trigger "${triggerSource}" dari socket lama (gen ${currentGen} != ${socketGeneration}).`, 'yellow'))
+                return null
+            }
+            if (!pairingCode || Furina.authState?.creds?.registered) {
+                return null
+            }
+            if (pairingInProgress) {
+                console.log(color(`[PAIRING] Permintaan pairing sudah berjalan (${triggerSource}), mencegah pemanggilan bersamaan.`, 'yellow'))
+                return null
+            }
+            if (pairingRequestedForGen === currentGen) {
+                console.log(color(`[PAIRING] Pairing code sudah diminta pada socket gen ${currentGen}, mencegah permintaan ganda.`, 'yellow'))
+                return null
+            }
+            if (!activePairingPhone) {
+                console.error(color('[PAIRING] Nomor telepon target belum disiapkan, membatalkan requestPairingCode.', 'red'))
+                return null
+            }
+            if (!isSocketOpen(Furina)) {
+                console.log(color(`[PAIRING] Socket belum/tidak terbuka saat trigger "${triggerSource}", menunda sampai koneksi siap.`, 'yellow'))
+                return null
+            }
+
+            clearPairingFallbackTimer()
+            pairingInProgress = true
+            pairingRequestedForGen = currentGen
+
+            try {
+                // Jeda singkat agar handshake Noise selesai sepenuhnya sebelum mengirim IQ pairing
+                const settleMs = _testHooks && typeof _testHooks.pairingSettleMs === 'number' ? _testHooks.pairingSettleMs : 400
+                if (settleMs > 0) await delay(settleMs)
+
+                // Validasi ulang bahwa socket masih aktif & terbuka tepat sebelum kirim node pairing
+                if (currentGen !== socketGeneration || activeSocket !== Furina) {
+                    console.log(color(`[PAIRING] Socket gen ${currentGen} sudah diganti/dibersihkan sebelum requestPairingCode, melewati.`, 'yellow'))
+                    return null
+                }
+                if (!isSocketOpen(Furina)) {
+                    throw new Boom('Socket tertutup sebelum requestPairingCode dikirim', {
+                        statusCode: DisconnectReason.connectionClosed
+                    })
+                }
+
+                console.log(color(`[PAIRING] Meminta pairing code asli dari Baileys untuk ${activePairingPhone} (tahap: ${triggerSource}, gen: ${currentGen})...`, 'cyan'))
+
+                // WAJIB tanpa custom pairKey palsu agar Baileys menghasilkan Crockford Base32 asli yang diterima WhatsApp HP
+                const rawCode = await Furina.requestPairingCode(activePairingPhone)
+                if (!rawCode || typeof rawCode !== 'string' || !rawCode.trim()) {
+                    throw new Error('Server WhatsApp mengembalikan pairing code kosong.')
+                }
+
+                const cleanCode = rawCode.trim().toUpperCase()
+                const formattedCode = cleanCode.match(/.{1,4}/g)?.join("-") || cleanCode
+                pairingFailureCount = 0
+                connectionStage = 'CODE_DISPLAYED'
+                console.log(color('\n╭──────────────────────────────────────────────╮', 'green'))
+                console.log(color(`│  PAIRING CODE : ${formattedCode.padEnd(28)} │`, 'green'))
+                console.log(color(`│  NOMOR        : ${activePairingPhone.padEnd(28)} │`, 'green'))
+                console.log(color('╰──────────────────────────────────────────────╯', 'green'))
+                console.log(color('[PAIRING] Masukkan kode di WhatsApp HP > Perangkat Tertaut > Tautkan dengan nomor telepon.', 'cyan'))
+                console.log(color('[PAIRING] Menunggu perangkat berhasil ditautkan (belum CONNECTED)...', 'yellow'))
+                return formattedCode
+            } catch (err) {
+                const statusCode = err?.output?.statusCode || err?.statusCode || null
+                const errMsg = err?.message || String(err)
+                pairingFailureCount++
+
+                if (statusCode === 428 || /connection closed/i.test(errMsg)) {
+                    console.error(color(`[PAIRING][ERROR 428] Gagal meminta pairing code pada tahap requestPairingCode: ${errMsg} (percobaan ${pairingFailureCount}/${MAX_PAIRING_RETRIES})`, 'red'))
+                } else {
+                    console.error(color(`[PAIRING][ERROR ${statusCode || 'UNKNOWN'}] Gagal meminta pairing code: ${errMsg} (percobaan ${pairingFailureCount}/${MAX_PAIRING_RETRIES})`, 'red'))
+                }
+
+                // Jangan pernah tampilkan kode palsu & jangan pakai ulang socket yang sudah rusak/tertutup
+                if (currentGen === socketGeneration && activeSocket === Furina) {
+                    cleanupActiveSocket(`pairing-failed-${statusCode || 'err'}`)
+                    scheduleReconnect(`pairing_error_${statusCode || 'unknown'}`, { isPairingFlow: true })
+                }
+                return null
+            } finally {
+                pairingInProgress = false
+            }
+        }
+
+        // Expose safe trigger on socket for deterministic diagnostics/testing
+        Furina._triggerPairingCode = triggerPairingCode
+
+        // 2. Daftarkan connection.update SEBELUM pairing dimulai agar event qr / open / close tidak pernah terlewat
+        Furina.ev.on('connection.update', async (update) => {
+            if (currentGen !== socketGeneration || activeSocket !== Furina) {
+                return
+            }
+
+            const {
+                connection,
+                lastDisconnect,
+                qr,
+                isNewLogin
+            } = update
+
+            try {
+                // Saat QR/pair-device diterima pada sesi belum terdaftar, Noise handshake & registrasi 100% sudah siap
+                if (qr && pairingCode && !Furina.authState?.creds?.registered) {
+                    triggerPairingCode('qr-ready').catch(() => {})
+                }
+
+                if (isNewLogin) {
+                    connectionStage = 'DEVICE_LINKED'
+                    console.log(color('[PAIRING] Perangkat berhasil ditautkan! Menyimpan session & menunggu restart koneksi dari server WhatsApp...', 'green'))
+                    try { await saveCreds() } catch {}
+                }
+
+                if (connection === 'close') {
+                    clearPairingFallbackTimer()
+                    const errObj = lastDisconnect?.error
+                    const reason = errObj ? new Boom(errObj)?.output?.statusCode : undefined
+                    const errMessage = errObj?.message || 'Unknown disconnect'
+                    const currentlyRegistered = Boolean(Furina.authState?.creds?.registered)
+
+                    console.log(color(`[CONNECTION] Koneksi ditutup (gen=${currentGen}, status=${reason ?? 'unknown'}, registered=${currentlyRegistered}): ${errMessage}`, 'yellow'))
+                    cleanupActiveSocket(`close-${reason ?? 'unknown'}`)
+
+                    if (reason === DisconnectReason.loggedOut) {
+                        console.error(color(`[AUTH] Sesi logged out (401). Folder session tidak dihapus otomatis — silakan hapus folder "${authDir}" secara manual lalu jalankan ulang bot.`, 'red'))
+                        return
+                    }
+                    if (reason === DisconnectReason.badSession) {
+                        console.error(color(`[AUTH] Sesi rusak (500). Folder session tidak dihapus otomatis — silakan hapus folder "${authDir}" secara manual lalu jalankan ulang bot.`, 'red'))
+                        return
+                    }
+                    if (reason === DisconnectReason.connectionReplaced) {
+                        console.error(color('[CONNECTION] Koneksi digantikan sesi lain (440). Hentikan instance bot lain sebelum menjalankan ulang.', 'red'))
+                        return
+                    }
+                    if (reason === DisconnectReason.restartRequired) {
+                        console.log(color('[CONNECTION] Server meminta restart setelah pairing/sinkronisasi (515). Menyambungkan ulang dengan sesi baru...', 'cyan'))
+                        reconnectAttempts = 0
+                        pairingFailureCount = 0
+                        const restartDelay = _testHooks && typeof _testHooks.reconnectDelayMs === 'number' ? _testHooks.reconnectDelayMs : 1500
+                        scheduleReconnect('restart_required_515', { isPairingFlow: false, immediateMs: restartDelay })
+                        return
+                    }
+
+                    if (!currentlyRegistered) {
+                        pairingFailureCount++
+                        scheduleReconnect(`pre_auth_close_${reason ?? 'unknown'}`, { isPairingFlow: true })
+                    } else if (reason === DisconnectReason.connectionClosed) {
+                        console.log(color('[CONNECTION] Koneksi terputus (428 Connection Closed), menjadwalkan reconnect bersih...', 'yellow'))
+                        scheduleReconnect('connection_closed_428', { isPairingFlow: false })
+                    } else if (reason === DisconnectReason.connectionLost) {
+                        console.log(color('[CONNECTION] Koneksi hilang dari server, menjadwalkan reconnect...', 'yellow'))
+                        scheduleReconnect('connection_lost', { isPairingFlow: false })
+                    } else if (reason === DisconnectReason.timedOut) {
+                        console.log(color('[CONNECTION] Waktu koneksi habis, menjadwalkan reconnect...', 'yellow'))
+                        scheduleReconnect('timed_out', { isPairingFlow: false })
+                    } else {
+                        console.log(color(`[CONNECTION] Terputus dengan status ${reason ?? 'unknown'}, menjadwalkan reconnect...`, 'yellow'))
+                        scheduleReconnect(`disconnect_${reason ?? 'unknown'}`, { isPairingFlow: false })
+                    }
+                    return
+                }
+
+                if (connection === "connecting" || update.receivedPendingNotifications == "false") {
+                    console.log(color(`\n👀Menghubungkan...`, 'yellow'))
+                }
+
+                if (connection === "open") {
+                    clearPairingFallbackTimer()
+                    reconnectAttempts = 0
+                    pairingFailureCount = 0
+                    pairingInProgress = false
+                    activePairingPhone = null
+                    connectionStage = 'CONNECTED'
+                    try { await saveCreds() } catch {}
+                    console.log(color(`[CONNECTION] STATUS: CONNECTED — WhatsApp berhasil tersambung (${Furina.user?.id || 'active'}) & session tersimpan!`, 'green'))
+                    if (!hasStartedSpinner && (!_testHooks || _testHooks.disableSpinner !== true)) {
+                        hasStartedSpinner = true
+                        start(`🌊`)
+                    }
+                    if (!_testHooks || _testHooks.runPostConnect !== false) {
+                        loadModule(Furina);
+                        channelSecurity.onBotConnected(Furina).catch(() => {});
+                    }
+                }
+            } catch (err) {
+                console.error(color(`[CONNECTION] Error pada handler connection.update: ${err?.message || err}`, 'red'))
+                if (currentGen === socketGeneration && activeSocket === Furina) {
+                    cleanupActiveSocket('connection-update-exception')
+                    scheduleReconnect('connection_update_exception', { isPairingFlow: !Furina.authState?.creds?.registered })
+                }
+            }
+        })
+
+        // Fallback terproteksi: jika pada kondisi tertentu socket sudah OPEN + handshake selesai tetapi event qr tertunda,
+        // minta pairing code hanya setelah ws benar-benar terbuka dan belum pernah diminta pada generasi ini.
+        if (!isRegistered && pairingCode) {
+            const fallbackWaitMs = _testHooks && typeof _testHooks.pairingFallbackMs === 'number' ? _testHooks.pairingFallbackMs : 3500
+            const armFallback = () => {
+                if (currentGen !== socketGeneration || activeSocket !== Furina || pairingRequestedForGen === currentGen) return
+                clearPairingFallbackTimer()
+                pairingFallbackTimer = setTimeout(() => {
+                    pairingFallbackTimer = null
+                    if (currentGen === socketGeneration && activeSocket === Furina && !Furina.authState?.creds?.registered && isSocketOpen(Furina)) {
+                        triggerPairingCode('ws-open-fallback').catch(() => {})
+                    }
+                }, fallbackWaitMs)
+            }
+            if (isSocketOpen(Furina)) {
+                armFallback()
+            } else if (Furina.ws && typeof Furina.ws.once === 'function') {
+                Furina.ws.once('open', armFallback)
+            }
+        }
+
+    // Anti Call
+   Furina.ev.on('call', async (XeonPapa) => {
+    let botNumber = await Furina.decodeJid(Furina.user.id)
+    let XeonBotNum = db.settings[botNumber].anticall
+    if (!XeonBotNum) return
+    console.log(XeonPapa)
+    for (let XeonFucks of XeonPapa) {
+    if (XeonFucks.isGroup == false) {
+    if (XeonFucks.status == "offer") {
+    let XeonBlokMsg = await Furina.sendTextWithMentions(XeonFucks.from, `*${Furina.user.name}* can't receive ${XeonFucks.isVideo ? `video` : `voice` } call. Sorry @${XeonFucks.from.split('@')[0]} you will be blocked. If accidentally please contact the owner to be unblocked !`)
+    Furina.sendContact(XeonFucks.from, global.owner, XeonBlokMsg)
+    await sleep(8000)
+    await Furina.updateBlockStatus(XeonFucks.from, "block")
+    }
+    }
+    }
+    })
+    
+Furina.ev.on('messages.upsert', async chatUpdate => {
+    if (currentGen !== socketGeneration || activeSocket !== Furina) return
+    const incomingList = Array.isArray(chatUpdate?.messages) ? chatUpdate.messages : []
+    if (!incomingList.length) return
+
+    for (const kay of incomingList) {
+        try {
+            if (!kay || !kay.key) continue
+            const msgId = kay.key.id || 'unknown'
+            const chatType = getChatTypeLabel(kay.key.remoteJid)
+
+            if (!kay.message) {
+                if (kay.messageStubType === 2) {
+                    console.log(color(`[MSG:CIPHERTEXT] type=${chatType} id=${msgId} — menunggu retry dekripsi aman`, 'yellow'))
+                }
+                continue
+            }
+
+            kay.message = unwrapMessageContainer(kay.message)
+            if (!kay.message || typeof kay.message !== 'object') continue
+
+            if (kay.key.remoteJid === 'status@broadcast') {
+                try {
+                    if (isSocketOpen(Furina)) await Furina.readMessages([kay.key])
+                } catch (e) {
+                    console.warn(color(`[MSG:STATUS_READ_WARN] id=${msgId}: ${e?.message || e}`, 'yellow'))
+                }
+            }
+
+            if (!Furina.public && !kay.key.fromMe && chatUpdate.type === 'notify') continue
+            if (typeof msgId === 'string' && msgId.startsWith('903D') && msgId.length === 14) continue
+
+            const m = smsg(Furina, kay, store)
+            if (!m || !m.message) continue
+
+            const detectedCmd = extractCommandName(m, prefix)
+            console.log(color(`[MSG:RECV] type=${chatType} mtype=${m.mtype || 'unknown'} id=${msgId} fromMe=${Boolean(m.fromMe)} quoted=${Boolean(m.quoted)}`, 'cyan'))
+            if (detectedCmd) {
+                console.log(color(`[CMD:DETECTED] cmd=${prefix}${detectedCmd} type=${chatType} id=${msgId}`, 'magenta'))
+                console.log(color(`[CMD:START] cmd=${prefix}${detectedCmd} id=${msgId}`, 'blue'))
+            }
+
+            const handlerFn = (_testHooks && typeof _testHooks.messageHandler === 'function')
+                ? _testHooks.messageHandler
+                : require('./Furina')
+            const singleUpdate = { ...chatUpdate, messages: [kay] }
+            await Promise.resolve(handlerFn(Furina, m, singleUpdate, store))
+        } catch (err) {
+            const msgId = kay?.key?.id || 'unknown'
+            console.error(color(`[MSG:HANDLER_ERROR] id=${msgId} reason=${err?.message || err}`, 'red'))
         }
     }
-
-    closePrompt()
-}
-
-let tgBot = null
-
-const tgLog = (level, msg) => {
-    const color = level === 'error' ? red : level === 'warn' ? chalk.hex('#FFB3D1') : level === 'ok' ? green : blue
-    console.log(color(`[ TELEGRAM ] ${msg}`))
-}
-
-async function startTelegramPlatform() {
+})
+    async function getMessage(key){
+        return await lookupStoredMessage(key);
+    }
+    Furina.ev.on('messages.update', async chatUpdate => {
+        if (currentGen !== socketGeneration || activeSocket !== Furina) return
+        try {
+            for (const { key, update } of (chatUpdate || [])) {
+                if (update?.pollUpdates && !key?.fromMe) {
+                    const pollCreation = await getMessage(key)
+                    if (pollCreation) {
+                        const pollUpdate = await getAggregateVotesInPollMessage({
+                            message: pollCreation,
+                            pollUpdates: update.pollUpdates,
+                        })
+                        var toCmd = pollUpdate.filter(v => v.voters.length !== 0)[0]?.name
+                        if (toCmd == undefined) continue
+                        var prefCmd = prefix + toCmd
+                        if (typeof Furina.appenTextMessage === 'function') {
+                            await Furina.appenTextMessage(prefCmd, chatUpdate)
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            console.error(color(`[MSG:UPDATE_ERROR] ${err?.message || err}`, 'red'))
+        }
+    })
+// === Interval Cek Sewa (singleton agar tidak duplikat saat reconnect) ===
+if (!sewaInterval) {
+sewaInterval = setInterval(async () => {
     try {
-        await boot()
-        const { handler } = await import('./lib/handler.js')
-        tgBot = await startTelegram({
-            token: tgToken(),
-            handler,
-            schedule: onFlood,
-            prefix: () => primaryPrefix(),
-            helpers: { richToText },
-            log: tgLog
-        })
-        global.tgSock = tgBot.sock
+        const sock = activeSocket
+        if (!sock || !isSocketOpen(sock)) return
+        const now = Date.now()
+        for (let x of sewa) {
+            if (!x.id) continue
+            if (x.expired === "PERMANENT") continue
+            let timeLeft = x.expired - now
+            if (timeLeft <= 0) {
+                try {
+                    await sock.groupMetadata(x.id)
+                    await sock.sendMessage(x.id, { 
+                        text: "⏳ *Masa Sewa Habis*\n\nWaktu sewa bot di grup ini telah berakhir. Bot akan keluar otomatis.\nTerima kasih telah menggunakan layanan kami! 🙏" 
+                    })
+                    await sock.groupLeave(x.id)
+                } catch (e) {}
+            } else if (timeLeft > 3000000 && timeLeft <= 3600000) {
+                 try {
+                    await sock.groupMetadata(x.id) 
+                    await sock.sendMessage(x.id, { 
+                        text: "⚠️ *PERINGATAN MASA SEWA*\n\nMasa sewa bot di grup ini akan berakhir dalam waktu kurang dari *1 JAM*.\nSegera hubungi Owner jika ingin memperpanjang durasi." 
+                    })
+                } catch (e) {}
+            }
+        }
+        await remindSewa(sock, sewa)
+    } catch (e) {}
+}, 600000)
+if (sewaInterval.unref) sewaInterval.unref()
+}
+Furina.sendTextWithMentions = async (jid, text, quoted, options = {}) => Furina.sendMessage(jid, { text: text, contextInfo: { mentionedJid: [...text.matchAll(/@(\d{0,16})/g)].map(v => v[1] + '@s.whatsapp.net') }, ...options }, { quoted })
 
-        if (!PLATFORM.wa) global.sock = tgBot.sock
-        return true
-    } catch (e) {
-        tgLog('error', `Gagal menyambung: ${e.message}`)
-        return false
-    }
+Furina.decodeJid = (jid) => {
+if (!jid) return jid
+if (/:\d+@/gi.test(jid)) {
+let decode = jidDecode(jid) || {}
+return decode.user && decode.server && decode.user + '@' + decode.server || jid
+} else return jid
 }
 
-let dcBot = null
-
-const dcLog = (level, msg) => {
-    const color = level === 'error' ? red : level === 'warn' ? chalk.hex('#FFB3D1') : level === 'ok' ? green : blue
-    console.log(color(`[ DISCORD ] ${msg}`))
+Furina.ev.on('contacts.update', update => {
+for (let contact of update) {
+let id = Furina.decodeJid(contact.id)
+if (store && store.contacts) store.contacts[id] = { id, name: contact.notify }
 }
+})
 
-async function startDiscordPlatform() {
+Furina.ev.on('groups.update', async (update) => {
     try {
-        await boot()
-        const { handler } = await import('./lib/handler.js')
-        dcBot = await startDiscord({
-            token: dcToken(),
-            handler,
-            schedule: onFlood,
-            prefix: () => primaryPrefix(),
-            helpers: { richToText },
-            log: dcLog
-        })
-        global.dcSock = dcBot.sock
-
-        if (!PLATFORM.wa && !global.sock) global.sock = dcBot.sock
-        return true
+        for (let x of update) {
+            if (x.id) {
+                // kalau approval dimatikan (join langsung)
+                if (x.joinApprovalMode === false) {
+                    let idx = sewa.findIndex(s => s.id === x.id && s.status === 'pending');
+                    if (idx !== -1) {
+                        sewa[idx].status = 'active';
+                        fs.writeFileSync('./database/sewa.json', JSON.stringify(sewa, null, 2));
+                        await Furina.sendMessage(x.id, { text: 
+                            `✅ Sewa telah aktif!\n\n` +
+                            `🏷️ Nama : *${await getGcName(x.id)}*\n` +
+                            `🆔 ID   : *${x.id}*\n` +
+                            `⏳ Durasi : *${msToDate(sewa[idx].expired - Date.now())}*`
+                        });
+                    }
+                }
+            }
+        }
     } catch (e) {
-        dcLog('error', `Gagal menyambung: ${e.message}`)
-        return false
+        console.error("groups.update error:", e);
+    }
+});
+
+Furina.getName = (jid, withoutContact  = false) => {
+id = Furina.decodeJid(jid)
+withoutContact = Furina.withoutContact || withoutContact 
+let v
+if (id.endsWith("@g.us")) return new Promise(async (resolve) => {
+v = store.contacts[id] || {}
+if (!(v.name || v.subject)) v = Furina.groupMetadata(id) || {}
+resolve(v.name || v.subject || PhoneNumber('+' + id.replace('@s.whatsapp.net', '')).getNumber('international'))
+})
+else v = id === '0@s.whatsapp.net' ? {
+id,
+name: 'WhatsApp'
+} : id === Furina.decodeJid(Furina.user.id) ?
+Furina.user :
+(store.contacts[id] || {})
+return (withoutContact ? '' : v.name) || v.subject || v.verifiedName || PhoneNumber('+' + jid.replace('@s.whatsapp.net', '')).getNumber('international')
+}
+
+Furina.parseMention = (text = '') => {
+return [...text.matchAll(/@([0-9]{5,16}|0)/g)].map(v => v[1] + '@s.whatsapp.net')
+}
+
+Furina.sendContact = async (jid, kon, quoted = '', opts = {}) => {
+	let list = []
+	for (let i of kon) {
+	    list.push({
+	    	displayName: await Furina.getName(i),
+	    	vcard: `BEGIN:VCARD\nVERSION:3.0\nN:${await Furina.getName(i)}\nFN:${await Furina.getName(i)}\nitem1.TEL;waid=${i}:${i}\nitem1.X-ABLabel:Click here to chat\nitem2.EMAIL;type=INTERNET:${ytname}\nitem2.X-ABLabel:YouTube\nitem3.URL:${socialm}\nitem3.X-ABLabel:GitHub\nitem4.ADR:;;${location};;;;\nitem4.X-ABLabel:Region\nEND:VCARD`
+	    })
+	}
+	Furina.sendMessage(jid, { contacts: { displayName: `${list.length} Contact`, contacts: list }, ...opts }, { quoted })
+    }
+
+Furina.setStatus = (status) => {
+Furina.query({
+tag: 'iq',
+attrs: {
+to: '@s.whatsapp.net',
+type: 'set',
+xmlns: 'status',
+},
+content: [{
+tag: 'status',
+attrs: {},
+content: Buffer.from(status, 'utf-8')
+}]
+})
+return status
+}
+
+Furina.public = true // Mengatur seperti self <false> atau publik <true>
+
+Furina.sendImage = async (jid, path, caption = '', quoted = '', options) => {
+let buffer = Buffer.isBuffer(path) ? path : /^data:.*?\/.*?;base64,/i.test(path) ? Buffer.from(path.split`,`[1], 'base64') : /^https?:\/\//.test(path) ? await (await getBuffer(path)) : fs.existsSync(path) ? fs.readFileSync(path) : Buffer.alloc(0)
+return await Furina.sendMessage(jid, { image: buffer, caption: caption, ...options }, { quoted })
+}
+
+Furina.sendImageAsSticker = async (jid, path, quoted, options = {}) => {
+let buff = Buffer.isBuffer(path) ? path : /^data:.*?\/.*?;base64,/i.test(path) ? Buffer.from(path.split`,`[1], 'base64') : /^https?:\/\//.test(path) ? await (await getBuffer(path)) : fs.existsSync(path) ? fs.readFileSync(path) : Buffer.alloc(0)
+let buffer
+if (options && (options.packname || options.author)) {
+buffer = await writeExifImg(buff, options)
+} else {
+buffer = await imageToWebp(buff)
+}
+await Furina.sendMessage(jid, { sticker: { url: buffer }, ...options }, { quoted })
+.then( response => {
+fs.unlinkSync(buffer)
+return response
+})
+}
+
+Furina.sendVideoAsSticker = async (jid, path, quoted, options = {}) => {
+let buff = Buffer.isBuffer(path) ? path : /^data:.*?\/.*?;base64,/i.test(path) ? Buffer.from(path.split`,`[1], 'base64') : /^https?:\/\//.test(path) ? await (await getBuffer(path)) : fs.existsSync(path) ? fs.readFileSync(path) : Buffer.alloc(0)
+let buffer
+if (options && (options.packname || options.author)) {
+buffer = await writeExifVid(buff, options)
+} else {
+buffer = await videoToWebp(buff)
+}
+await Furina.sendMessage(jid, { sticker: { url: buffer }, ...options }, { quoted })
+return buffer
+}
+
+Furina.copyNForward = async (jid, message, forceForward = false, options = {}) => {
+let vtype
+if (options.readViewOnce) {
+message.message = message.message && message.message.ephemeralMessage && message.message.ephemeralMessage.message ? message.message.ephemeralMessage.message : (message.message || undefined)
+vtype = Object.keys(message.message.viewOnceMessage.message)[0]
+delete(message.message && message.message.ignore ? message.message.ignore : (message.message || undefined))
+delete message.message.viewOnceMessage.message[vtype].viewOnce
+message.message = {
+...message.message.viewOnceMessage.message
+}
+}
+let mtype = Object.keys(message.message)[0]
+let content = await generateForwardMessageContent(message, forceForward)
+let ctype = Object.keys(content)[0]
+let context = {}
+if (mtype != "conversation") context = message.message[mtype].contextInfo
+content[ctype].contextInfo = {
+...context,
+...content[ctype].contextInfo
+}
+const waMessage = await generateWAMessageFromContent(jid, content, options ? {
+...content[ctype],
+...options,
+...(options.contextInfo ? {
+contextInfo: {
+...content[ctype].contextInfo,
+...options.contextInfo
+}
+} : {})
+} : {})
+await Furina.relayMessage(jid, waMessage.message, { messageId:  waMessage.key.id })
+return waMessage
+}
+
+Furina.downloadAndSaveMediaMessage = async (message, filename, attachExtension = true) => {
+let quoted = message.msg ? message.msg : message
+let mime = (message.msg || message).mimetype || ''
+let messageType = message.mtype ? message.mtype.replace(/Message/gi, '') : mime.split('/')[0]
+const stream = await downloadContentFromMessage(quoted, messageType)
+let buffer = Buffer.from([])
+for await(const chunk of stream) {
+buffer = Buffer.concat([buffer, chunk])
+}
+let type = await FileType.fromBuffer(buffer)
+trueFileName = attachExtension ? (filename + '.' + type.ext) : filename
+await fs.writeFileSync(trueFileName, buffer)
+return trueFileName
+}
+
+Furina.downloadMediaMessage = async (message) => {
+    let msg = message.msg ? message.msg : message
+    let mime = msg.mimetype || ''
+    let messageType = message.mtype ? message.mtype.replace(/Message/gi, '') : mime.split('/')[0]
+    if (!msg.mediaKey) {
+        console.log("Media Key tidak ditemukan, melewati proses download.")
+        return Buffer.from([]) 
+    }
+
+    try {
+        const stream = await downloadContentFromMessage(msg, messageType)
+        let buffer = Buffer.from([])
+        for await(const chunk of stream) {
+            buffer = Buffer.concat([buffer, chunk])
+        }
+        return buffer
+    } catch (e) {
+        console.error("Error saat download media:", e.message)
+        return Buffer.from([])
     }
 }
 
-console.log(chalk.hex('#98F5E1')(`[ PLATFORM ] ${[PLATFORM.wa && 'WhatsApp', PLATFORM.tg && 'Telegram', PLATFORM.dc && 'Discord'].filter(Boolean).join(' + ')}`))
+Furina.getFile = async (PATH, save) => {
+let res, filename
+let data = Buffer.isBuffer(PATH) ? PATH : /^data:.*?\/.*?;base64,/i.test(PATH) ? Buffer.from(PATH.split`,`[1], 'base64') : /^https?:\/\//.test(PATH) ? await (res = await getBuffer(PATH)) : fs.existsSync(PATH) ? (filename = PATH, fs.readFileSync(PATH)) : typeof PATH === 'string' ? PATH : Buffer.alloc(0)
+let type = await FileType.fromBuffer(data) || {
+mime: 'application/octet-stream',
+ext: 'bin'}
+const tempDir = path.resolve(__dirname, 'temp')
+if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true })
+filename = path.join(tempDir, 'file_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) + '.' + String(type.ext || 'bin').replace(/^\./, ''))
+if (data && save) await fs.promises.writeFile(filename, data)
+return {
+res,
+filename,
+size: await getSizeMedia(data),
+...type,
+data}}
 
-;(async () => {
-    if (PLATFORM.wa) {
-        await startBot().catch(e => {
-            console.log(red(`[ ERROR ] Gagal memulai WhatsApp: ${e?.message || e}`))
-            setConn('closed')
-            scheduleRestart(backoffDelay(conn.attempts++))
-        })
+Furina.sendMedia = async (jid, path, fileName = '', caption = '', quoted = '', options = {}) => {
+let types = await Furina.getFile(path, true)
+let { mime, ext, res, data, filename } = types
+if ((res && res.status !== 200) || (Buffer.isBuffer(data) && data.length <= 65536)) {
+try { throw { json: JSON.parse(data.toString()) } }
+catch (e) { if (e.json) throw e.json }}
+let type = '', mimetype = mime, pathFile = filename
+if (options.asDocument) type = 'document'
+if (options.asSticker || /webp/.test(mime)) {
+let { writeExif } = require('./lib/exif')
+let media = { mimetype: mime, data }
+pathFile = await writeExif(media, { packname: options.packname ? options.packname : global.packname, author: options.author ? options.author : global.author, categories: options.categories ? options.categories : [] })
+await fs.promises.unlink(filename)
+type = 'sticker'
+mimetype = 'image/webp'}
+else if (/image/.test(mime)) type = 'image'
+else if (/video/.test(mime)) type = 'video'
+else if (/audio/.test(mime)) type = 'audio'
+else type = 'document'
+await Furina.sendMessage(jid, { [type]: { url: pathFile }, caption, mimetype, fileName, ...options }, { quoted, ...options })
+return fs.promises.unlink(pathFile)}
+
+Furina.sendText = (jid, text, quoted = '', options) => Furina.sendMessage(jid, { text: text, ...options }, { quoted })
+
+Furina.serializeM = (m) => smsg(Furina, m, store)
+
+Furina.before = (teks) => smsg(Furina, m, store)
+
+Furina.sendButtonText = (jid, buttons = [], text, footer, quoted = '', options = {}) => {
+let buttonMessage = {
+text,
+footer,
+buttons,
+headerType: 2,
+...options
+}
+Furina.sendMessage(jid, buttonMessage, { quoted, ...options })
+}
+
+Furina.sendKatalog = async (jid , title = '' , desc = '', gam , options = {}) =>{
+let message = await prepareWAMessageMedia({ image: gam }, { upload: Furina.waUploadToServer })
+const tod = generateWAMessageFromContent(jid,
+{"productMessage": {
+"product": {
+"productImage": message.imageMessage,
+"productId": "9999",
+"title": title,
+"description": desc,
+"currencyCode": "INR",
+"priceAmount1000": "100000",
+"url": `${websitex}`,
+"productImageCount": 1,
+"salePriceAmount1000": "0"
+},
+"businessOwnerJid": `${ownernumber}@s.whatsapp.net`
+}
+}, options)
+return Furina.relayMessage(jid, tod.message, {messageId: tod.key.id})
+} 
+
+Furina.send5ButLoc = async (jid , text = '' , footer = '', img, but = [], options = {}) =>{
+var template = generateWAMessageFromContent(jid, proto.Message.fromObject({
+templateMessage: {
+hydratedTemplate: {
+"hydratedContentText": text,
+"locationMessage": {
+"jpegThumbnail": img },
+"hydratedFooterText": footer,
+"hydratedButtons": but
+}
+}
+}), options)
+Furina.relayMessage(jid, template.message, { messageId: template.key.id })
+}
+global.API = (name, path = '/', query = {}, apikeyqueryname) => (name in global.APIs ? global.APIs[name]: name) + path + (query || apikeyqueryname ? '?' + new URLSearchParams(Object.entries({
+    ...query, ...(apikeyqueryname ? {
+        [apikeyqueryname]: global.APIKeys[name in global.APIs ? global.APIs[name]: name]
+    }: {})
+})): '')
+
+Furina.sendButImg = async (jid, path, teks, fke, but, quoted = null) => {
+let img = Buffer.isBuffer(path) ? path : /^data:.*?\/.*?;base64,/i.test(path) ? Buffer.from(path.split`,`[1], 'base64') : /^https?:\/\//.test(path) ? await (await getBuffer(path)) : fs.existsSync(path) ? fs.readFileSync(path) : Buffer.alloc(0)
+let fjejfjjjer = {
+image: img, 
+jpegThumbnail: img,
+caption: teks,
+fileLength: "1",
+footer: fke,
+buttons: but,
+headerType: 4,
+}
+Furina.sendMessage(jid, fjejfjjjer, quoted ? { quoted } : {})
+}
+
+            /**
+             * Send Media/File with Automatic Type Specifier
+             * @param {String} jid
+             * @param {String|Buffer} path
+             * @param {String} filename
+             * @param {String} caption
+             * @param {import('@adiwajshing/baileys').proto.WebMessageInfo} quoted
+             * @param {Boolean} ptt
+             * @param {Object} options
+             */
+Furina.sendFile = async (jid, path, filename = '', caption = '', quoted, ptt = false, options = {}) => {
+  let type = await Furina.getFile(path, true);
+  let { res, data: file, filename: pathFile } = type;
+
+  if (res && res.status !== 200 || file.length <= 65536) {
+    try {
+      throw {
+        json: JSON.parse(file.toString())
+      };
+    } catch (e) {
+      if (e.json) throw e.json;
     }
-    const started = await Promise.all([
-        PLATFORM.tg ? startTelegramPlatform() : false,
-        PLATFORM.dc ? startDiscordPlatform() : false
-    ])
-    if (!PLATFORM.wa && !started.some(Boolean)) {
-        console.log(red('[ ! ] Semua platform gagal tersambung, bot dihentikan.'))
-        process.exit(1)
+  }
+
+  let opt = {
+    filename
+  };
+
+  if (quoted) opt.quoted = quoted;
+  if (!type) options.asDocument = true;
+
+  let mtype = '',
+    mimetype = type.mime,
+    convert;
+
+  if (/webp/.test(type.mime) || (/image/.test(type.mime) && options.asSticker)) mtype = 'sticker';
+  else if (/image/.test(type.mime) || (/webp/.test(type.mime) && options.asImage)) mtype = 'image';
+  else if (/video/.test(type.mime)) mtype = 'video';
+  else if (/audio/.test(type.mime)) {
+    convert = await (ptt ? toPTT : toAudio)(file, type.ext);
+    file = convert.data;
+    pathFile = convert.filename;
+    mtype = 'audio';
+    mimetype = 'audio/ogg; codecs=opus';
+  } else mtype = 'document';
+
+  if (options.asDocument) mtype = 'document';
+
+  delete options.asSticker;
+  delete options.asLocation;
+  delete options.asVideo;
+  delete options.asDocument;
+  delete options.asImage;
+
+  let message = { ...options, caption, ptt, [mtype]: { url: pathFile }, mimetype };
+  let m;
+
+  try {
+    m = await Furina.sendMessage(jid, message, { ...opt, ...options });
+  } catch (e) {
+    //console.error(e)
+    m = null;
+  } finally {
+    if (!m) m = await Furina.sendMessage(jid, { ...message, [mtype]: file }, { ...opt, ...options });
+    file = null;
+    return m;
+  }
+}
+Furina.ev.on('group-participants.update', async (anu) => {
+const { welcome } = require ('./lib/welcome')
+const iswel = _welcome.includes(anu.id)
+const isLeft = _left.includes(anu.id)
+welcome(iswel, isLeft, Furina, anu)
+})
+const antidelete = require('./lib/antidelete')
+antidelete.registerListener(Furina)
+Furina.sendFileUrl = async (jid, url, caption, quoted, options = {}) => {
+      let mime = '';
+      let res = await axios.head(url)
+      mime = res.headers['content-type']
+      if (mime.split("/")[1] === "gif") {
+     return Furina.sendMessage(jid, { video: await getBuffer(url), caption: caption, gifPlayback: true, ...options}, { quoted: quoted, ...options})
+      }
+      let type = mime.split("/")[0]+"Message"
+      if(mime === "application/pdf"){
+     return Furina.sendMessage(jid, { document: await getBuffer(url), mimetype: 'application/pdf', caption: caption, ...options}, { quoted: quoted, ...options })
+      }
+      if(mime === "image/webp"){
+     return Furina.sendMessage(jid, { sticker: await getBuffer(url), ...options}, { quoted: quoted, ...options })
+      }
+      if(mime.split("/")[0] === "image"){
+     return Furina.sendMessage(jid, { image: await getBuffer(url), caption: caption, ...options}, { quoted: quoted, ...options})
+      }
+      if(mime.split("/")[0] === "video"){
+     return Furina.sendMessage(jid, { video: await getBuffer(url), caption: caption, mimetype: 'video/mp4', ...options}, { quoted: quoted, ...options })
+      }
+      if(mime.split("/")[0] === "audio"){
+     return Furina.sendMessage(jid, { audio: await getBuffer(url), caption: caption, mimetype: 'audio/mpeg', ...options}, { quoted: quoted, ...options })
+      }
+      }
+      
+      /**
+     * 
+     * @param {*} jid 
+     * @param {*} name 
+     * @param [*] values 
+     * @returns 
+     */
+    Furina.sendPoll = (jid, name = '', values = [], selectableCount = 1) => { return Furina.sendMessage(jid, { poll: { name, values, selectableCount }}) }
+
+return Furina
+
+    } catch (err) {
+        const msg = err?.message || String(err)
+        console.error(color(`[SOCKET] Error fatal saat inisialisasi DinzID (gen=${currentGen}): ${msg}`, 'red'))
+        if (pairingFallbackTimer) {
+            clearTimeout(pairingFallbackTimer)
+            pairingFallbackTimer = null
+        }
+        // Jangan retry jika error berasal dari ketidakcocokan versi WhatsApp Web yang ditentukan
+        if (msg.includes('[VERSION ERROR]')) {
+            cleanupActiveSocket('version-incompatible')
+            return null
+        }
+        const wasRegistered = Boolean(activeSocket?.authState?.creds?.registered)
+        if (currentGen === socketGeneration) {
+            cleanupActiveSocket('init-exception')
+            if (!wasRegistered) pairingFailureCount++
+            scheduleReconnect('init_exception', { isPairingFlow: !wasRegistered })
+        }
+        return null
+    } finally {
+        isConnecting = false
     }
-})()
+}
+
+module.exports = {
+    DinzID,
+    WA_WEB_VERSION,
+    validateWAWebVersionCompatibility,
+    normalizePhoneNumber,
+    isValidRecipientJid,
+    sanitizeSendOptions,
+    unwrapMessageContainer,
+    isSocketOpen,
+    cleanupActiveSocket,
+    getPairingState,
+    __setTestHooks,
+    __resetPairingStateForTests
+}
+
+if (process.env.FURINA_NO_AUTOSTART !== '1') {
+    DinzID().catch((err) => {
+        console.error(color(`[FATAL] DinzID uncaught error: ${err?.message || err}`, 'red'))
+    })
+}
+
+process.on('uncaughtException', function (err) {
+console.log('Caught exception: ', err)
+})
