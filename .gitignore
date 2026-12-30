@@ -1,0 +1,20 @@
+# ── Dependensi ────────────────────────────────────────────────
+node_modules/
+
+# ── Sesi / kredensial WhatsApp (JANGAN di-commit) ─────────────
+sessions/
+*.enc
+
+# ── Log & debug ───────────────────────────────────────────────
+*.log
+npm-debug.log*
+
+# ── Environment / editor ──────────────────────────────────────
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/
+
+# ── Backup lokal (opsional, biarkan ter-commit bila diinginkan)
+# _backup/

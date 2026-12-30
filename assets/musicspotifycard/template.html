@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Now Playing Card</title>
+<style>
+  html, body { margin:0; padding:0; background:#000; overflow:hidden; }
+  canvas { display:block; width:720px; height:1280px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<img id="coverImg" src="cover.jpg" alt="" style="display:none">
+
+<script>
+const W = 720, H = 1280;
+const FONT = "-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+const __opts = __OPTS_JSON__;
+const __levels = __LEVELS_JSON__;
+
+/* ---------- helper ---------- */
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+function coverFit(ctx, img, x, y, w, h) {
+  const s = Math.max(w / img.width, h / img.height);
+  const dw = img.width * s, dh = img.height * s;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function ellipsize(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  while (text.length > 1 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -1);
+  return text.trimEnd() + '…';
+}
+
+function loadImage(src) {
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.crossOrigin = 'anonymous';
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = src;
+  });
+}
+
+/* cover bawaan (kabut abu-abu) kalau belum ada gambar */
+function placeholderCover() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 600;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 600);
+  gr.addColorStop(0, '#e6e6e4'); gr.addColorStop(0.55, '#a9aaa6'); gr.addColorStop(1, '#6f706c');
+  g.fillStyle = gr; g.fillRect(0, 0, 600, 600);
+  g.fillStyle = '#111'; g.font = `600 52px ${FONT}`; g.textAlign = 'left';
+  ['idk', 'idc', 'idgaf'].forEach((t, i) => g.fillText(t, 70, 190 + i * 70));
+  return c;
+}
+
+/* ---------- ikon ---------- */
+function star(ctx, cx, cy, R, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r : R;
+    ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+  }
+  ctx.closePath();
+}
+function tri(ctx, x1, y1, x2, y2, x3, y3) {
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+}
+function speaker(ctx, x, y, waves) {
+  ctx.beginPath();
+  ctx.moveTo(x - 9, y - 5); ctx.lineTo(x - 3, y - 5); ctx.lineTo(x + 5, y - 12);
+  ctx.lineTo(x + 5, y + 12); ctx.lineTo(x - 3, y + 5); ctx.lineTo(x - 9, y + 5); ctx.closePath();
+  ctx.fill();
+  if (waves) {
+    ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+    [[9, 0.55], [16, 0.55], [23, 0.5]].forEach(([r, a]) => {
+      ctx.beginPath(); ctx.arc(x + 4, y, r - 3, -a, a); ctx.stroke();
+    });
+  }
+}
+function airplay(ctx, cx, cy) {
+  ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(cx, cy - 3, 14, Math.PI * 0.78, Math.PI * 2.22); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy - 3, 7, Math.PI * 0.78, Math.PI * 2.22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - 8, cy + 14); ctx.lineTo(cx + 8, cy + 14); ctx.lineTo(cx, cy + 3); ctx.closePath(); ctx.fill();
+}
+
+/* ---------- render utama ---------- */
+let __cover = null;
+async function renderCard(canvas, o = {}) {
+  const opt = Object.assign({
+    title: 'GOYANG SAMPAI PAGI', artist: 'Kenxl', device: 'iPhone',
+    current: 0, duration: 32, volume: 0.93, playing: true, level: 0, cover: null
+  }, o);
+
+  const ctx = canvas.getContext('2d');
+  canvas.width = W; canvas.height = H;
+
+  let img = opt.cover || __cover;
+  if (typeof img === 'string') img = await loadImage(img);
+  if (!img) img = placeholderCover();
+
+  /* background: cover diburamkan */
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  if ('filter' in ctx) {
+    ctx.filter = 'blur(45px)';
+    coverFit(ctx, img, -80, -80, W + 160, H + 160);
+  } else {
+    const t1 = document.createElement('canvas'); t1.width = 24; t1.height = 43;
+    coverFit(t1.getContext('2d'), img, 0, 0, 24, 43);
+    const t2 = document.createElement('canvas'); t2.width = 120; t2.height = 213;
+    const c2 = t2.getContext('2d'); c2.imageSmoothingQuality = 'high'; c2.drawImage(t1, 0, 0, 120, 213);
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(t2, 0, 0, W, H);
+  }
+  ctx.restore();
+
+  /* gelapkan ke bawah */
+  let g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(0,0,0,0.05)');
+  g.addColorStop(0.35, 'rgba(0,0,0,0.25)');
+  g.addColorStop(0.62, 'rgba(8,8,10,0.85)');
+  g.addColorStop(0.82, 'rgba(8,8,10,1)');
+  g.addColorStop(1, 'rgba(8,8,10,1)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  /* kartu abu-abu transparan yang memudar ke bawah */
+  g = ctx.createLinearGradient(0, 168, 0, 1130);
+  g.addColorStop(0, 'rgba(78,78,78,0.97)');
+  g.addColorStop(0.45, 'rgba(60,60,60,0.55)');
+  g.addColorStop(1, 'rgba(30,30,30,0)');
+  ctx.fillStyle = g; rr(ctx, 80, 168, 560, 1000, 64); ctx.fill();
+
+  /* cover album */
+  ctx.save();
+  rr(ctx, 115, 203, 490, 490, 18); ctx.clip();
+  coverFit(ctx, img, 115, 203, 490, 490);
+  ctx.restore();
+
+  /* judul & artis */
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#fff'; ctx.font = `700 23px ${FONT}`;
+  ctx.fillText(ellipsize(ctx, opt.title, 430), 115, 751);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = `500 19px ${FONT}`;
+  ctx.fillText(ellipsize(ctx, opt.artist, 430), 115, 777);
+
+  /* indikator equalizer: tinggi mengikuti energi audio + osilasi halus */
+  const lv = Math.min(1, Math.max(0, Number(opt.level) || 0));
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  [9, 13, 15, 15, 15, 13, 9].forEach((h, i) => {
+    const wob = 0.78 + 0.22 * Math.sin((opt.current || 0) * 9 + i * 1.7);
+    const bh = Math.max(3, h * (0.3 + 0.7 * lv) * wob);
+    rr(ctx, 569 + i * 6, 762 - bh / 2, 2.6, bh, 1.3); ctx.fill();
+  });
+
+  /* progress bar */
+  const p = Math.min(1, Math.max(0, opt.current / opt.duration));
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; rr(ctx, 115, 832, 490, 12, 6); ctx.fill();
+  if (p > 0) {
+    ctx.save(); rr(ctx, 115, 832, 490, 12, 6); ctx.clip();
+    ctx.fillStyle = '#fff'; ctx.fillRect(115, 832, 490 * p, 12);
+    ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = `500 18px ${FONT}`;
+  ctx.textAlign = 'left';  ctx.fillText(fmt(opt.current), 115, 874);
+  ctx.textAlign = 'right'; ctx.fillText('-' + fmt(opt.duration - opt.current), 605, 874);
+
+  /* kontrol */
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round'; ctx.lineWidth = 6;
+  tri(ctx, 262, 904, 262, 938, 234, 921);   // rewind
+  tri(ctx, 292, 904, 292, 938, 264, 921);
+  tri(ctx, 428, 904, 428, 938, 456, 921);   // forward
+  tri(ctx, 458, 904, 458, 938, 486, 921);
+  if (opt.playing) {
+    rr(ctx, 337, 892, 20, 58, 3); ctx.fill();
+    rr(ctx, 363, 892, 20, 58, 3); ctx.fill();
+  } else {
+    ctx.lineWidth = 10; tri(ctx, 342, 896, 342, 946, 386, 921);
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  star(ctx, 163, 922, 22, 9.5); ctx.stroke();  // bintang
+
+  /* volume */
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; rr(ctx, 163, 1002, 392, 10, 5); ctx.fill();
+  ctx.save(); rr(ctx, 163, 1002, 392, 10, 5); ctx.clip();
+  ctx.fillStyle = '#fff'; ctx.fillRect(163, 1002, 392 * Math.min(1, Math.max(0, opt.volume)), 10);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  speaker(ctx, 137, 1007, false);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  speaker(ctx, 578, 1007, true);
+
+  /* pill AirPlay */
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'; rr(ctx, 271, 1042, 178, 50, 25); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff';
+  airplay(ctx, 314, 1066);
+  ctx.font = `700 22px ${FONT}`; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
+  ctx.fillText(opt.device, 337, 1067);
+
+  return canvas;
+}
+
+/* ---------- animasi live (untuk screencast bot) ---------- */
+const __cv = document.getElementById('c');
+function levelAt(t) {
+  if (!__levels.length) return 0;
+  const x = Math.min(__levels.length - 1, Math.max(0, t * 10));
+  const i = Math.floor(x);
+  const a = __levels[i] || 0;
+  const b = __levels[Math.min(__levels.length - 1, i + 1)] || a;
+  return a + (b - a) * (x - i);
+}
+window.__ready = (async () => {
+  try {
+    const img = document.getElementById('coverImg');
+    if (img && !img.complete) await new Promise((res) => { img.onload = res; img.onerror = res; });
+    if (img && img.naturalWidth > 0) __cover = img;
+  } catch (e) {}
+  await renderCard(__cv, { ...__opts, current: 0, level: levelAt(0) });
+  return true;
+})();
+window.__startLive = async function () {
+  await window.__ready;
+  const t0 = performance.now();
+  function tick(now) {
+    const t = (now - t0) / 1000;
+    renderCard(__cv, { ...__opts, current: t, level: levelAt(t) });
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  return { ok: true };
+};
+window.__setFrame = function (ms, level) {
+  const t = (Number(ms) || 0) / 1000;
+  renderCard(__cv, { ...__opts, current: t, level: level == null ? levelAt(t) : level });
+  return true;
+};
+window.renderCard = renderCard;
+</script>
+</body>
+</html>

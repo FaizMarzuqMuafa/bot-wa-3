@@ -1,0 +1,48 @@
+{
+  "name": "felicia-downloader",
+  "version": "1.1.1",
+  "description": "Helper downloader media sosial untuk bot WhatsApp dengan sistem provider, fallback, dan respon error",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/noxXza/felicia-downloader.git"
+  },
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node index.js"
+  },
+  "keywords": [
+    "felicia-downloader",
+    "felicia-ai",
+    "downloader",
+    "tiktok",
+    "instagram",
+    "youtube",
+    "facebook",
+    "twitter",
+    "capcut",
+    "terabox",
+    "mediafire",
+    "whatsapp",
+    "baileys",
+    "bot-wa",
+    "multi-device",
+    "2026"
+  ],
+  "author": "noxXza.exe",
+  "license": "MIT",
+  "optionalDependencies": {
+    "btch-downloader": "^6.0.25"
+  },
+  "dependencies": {}
+}

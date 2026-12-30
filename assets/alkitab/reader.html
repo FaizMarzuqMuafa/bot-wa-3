@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Alkitab</title>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{--meja:#2b2320;--kertas:#fbf8ee;--tinta:#1d1a16;--pudar:#6f665a;--merah:#8c1c13;--garis:#d8cfbb;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--meja:#0e0c0b;--kertas:#1c1916;--tinta:#e8e0d0;--pudar:#a49886;--merah:#d9746a;--garis:#3b352d;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--meja);color:var(--tinta);font:19px/1.55 "EB Garamond",Georgia,serif;padding:12px}
+.buku{max-width:920px;margin:auto;background:var(--kertas);min-height:calc(100vh - 24px);padding:18px 22px 40px;border-radius:2px 8px 8px 2px;box-shadow:-3px 0 0 var(--garis),-6px 0 0 var(--kertas),0 12px 40px #0006;position:relative}
+.pita{position:absolute;top:0;right:26px;width:18px;height:58px;background:#8c1c13;clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%);border:0}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;border-bottom:3px double var(--garis);padding:0 40px 10px 0;margin-bottom:22px}
+button,select,input{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+select,input{border-bottom:1px solid var(--garis);background:var(--kertas)}
+:focus-visible{outline:2px solid var(--merah)}
+h1,h2,h3{text-align:center;font-weight:400}
+h1{font-size:3rem;margin:24px 0 4px}
+h2{font-size:2rem;margin-bottom:18px}
+h3{font-style:italic;color:var(--merah);margin:24px 0 8px;border-bottom:1px solid var(--garis)}
+.sub{text-align:center;font-style:italic;color:var(--pudar)}
+.isi{columns:2 140px;column-gap:32px}
+.isi button{display:flex;width:100%;justify-content:space-between;gap:8px;border-bottom:1px dotted var(--garis);text-align:left;break-inside:avoid}
+.isi span{color:var(--pudar)}
+.teks{columns:2 300px;column-gap:44px;column-rule:1px solid var(--garis);text-align:justify;hyphens:auto}
+.teks p{text-indent:1.2em}
+.teks p:first-child{text-indent:0}
+.bab{float:left;font-size:4.2rem;line-height:.85;color:var(--merah);padding:4px 10px 0 0}
+sup{color:var(--merah);font-size:.62em;font-weight:600;margin-right:3px}
+.tanda{background:#e9c46a44}
+.kaki{display:flex;justify-content:space-between;margin-top:28px;border-top:1px solid var(--garis);padding-top:10px}
+.hasil button{display:block;text-align:left;width:100%;padding:8px 0;border-bottom:1px solid var(--garis)}
+.hasil b{color:var(--merah);font-weight:600}
+</style>
+</head>
+<body>
+<div class="buku">
+  <button class="pita" id="pita" title="Buka pembatas buku" aria-label="Buka pembatas buku"></button>
+  <nav>
+    <button id="daftar">Daftar isi</button>
+    <form id="cari"><input id="q" placeholder="Cari kata" aria-label="Cari kata" size="12"></form>
+    <button id="kecil" aria-label="Kecilkan huruf">A−</button><button id="besar" aria-label="Besarkan huruf">A+</button>
+  </nav>
+  <main id="hal"></main>
+</div>
+
+<script>window.__SEED__=/*__SEED__*/null;</script>
+<script>
+const API='https://bolls.life', hal=document.getElementById('hal'), $=id=>document.getElementById(id);
+let kitab=(window.__SEED__&&window.__SEED__.books)||[], pos=null, size=19, tiket=0, full=null;
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const get=async(u,ms)=>{const r=await fetch(API+u,{signal:ms&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined});if(!r.ok)throw 0;return r.json()};
+const bersih=s=>{const d=new DOMParser().parseFromString(String(s).replace(/<br\s*\/?>/gi,' ').replace(/<(S|sup)>.*?<\/\1>/g,''),'text/html');return d.body.textContent.replace(/&/g,'&amp;').replace(/</g,'&lt;')};
+const nama=id=>kitab.find(k=>k.bookid===id);
+const gagal=ulang=>{hal.innerHTML='<p class="sub">Halaman gagal dimuat. Periksa internet.</p><h3><button>Coba lagi</button></h3>';hal.querySelector('button').onclick=ulang};
+const belumAda=(b,c)=>{const k=nama(b);hal.innerHTML=`<h2>${k?k.name:''} ${c}</h2><p class="sub">Pasal ini belum termuat di kartu offline.</p><h3><button data-isi>Kembali ke daftar isi</button> <button data-online>Coba ambil online</button></h3><p class="sub">Ketik <b>.alkitab ${k?k.name:''} ${c}</b> di chat untuk membukanya.</p>`;hal.querySelector('[data-isi]').onclick=isi;hal.querySelector('[data-online]').onclick=()=>online(b,c)};
+
+async function isi(){
+  const t=++tiket; pos=null;
+  try{if(!kitab.length)kitab=await get('/get-books/TB/')}catch(e){return gagal(isi)}
+  if(t!==tiket)return;
+  const daftar=f=>'<div class="isi">'+kitab.filter(f).map(k=>`<button data-b="${k.bookid}" data-c="1">${k.name}<span>${k.chapters}</span></button>`).join('')+'</div>';
+  hal.innerHTML='<h1>Alkitab</h1><p class="sub">Terjemahan Baru</p><h3>Perjanjian Lama</h3>'+daftar(k=>k.bookid<=39)+'<h3>Perjanjian Baru</h3>'+daftar(k=>k.bookid>39);
+}
+
+function tampil(b,c,ayat,v){
+  const k=nama(b); pos={b,c}; save('pos',pos);
+  const pasal=Array.from({length:k.chapters},(_,i)=>`<option value="${i+1}"${i+1===c?' selected':''}>Pasal ${i+1}</option>`).join('');
+  hal.innerHTML=`<h2>${k.name}</h2><p class="sub"><select id="pasal" aria-label="Pilih pasal">${pasal}</select></p><br><div class="teks" lang="id"><span class="bab">${c}</span>${ayat.map(a=>`<p id="v${a.verse}"><sup>${a.verse}</sup>${bersih(a.text)}</p>`).join('')}</div>
+  <div class="kaki"><button id="prev">Sebelumnya</button><button id="next">Berikutnya</button></div>`;
+  $('pasal').onchange=e=>baca(b,+e.target.value);
+  $('prev').onclick=()=>geser(-1); $('next').onclick=()=>geser(1);
+  const el=v&&$('v'+v);
+  if(el){el.classList.add('tanda');el.scrollIntoView({block:'center'})}else scrollTo(0,0);
+}
+
+async function online(b,c){
+  const t=++tiket; hal.innerHTML='<p class="sub">Mengambil dari server…</p>';
+  try{if(!kitab.length)kitab=await get('/get-books/TB/');const ayat=await get(`/get-text/TB/${b}/${c}/`,8000);if(t!==tiket)return;tampil(b,c,ayat,0)}
+  catch(e){if(t!==tiket)return;gagal(()=>online(b,c))}
+}
+
+async function baca(b,c,v){
+  ++tiket; hal.innerHTML='<p class="sub">Membuka halaman…</p>';
+  const cust=(full&&full[b]&&full[b][c])||(window.__SEED__&&window.__SEED__.book&&window.__SEED__.book.b===b&&window.__SEED__.book.chapters?window.__SEED__.book.chapters[c]:null);
+  if(cust)tampil(b,c,cust,v);else belumAda(b,c);
+}
+
+function geser(d){
+  if(!pos)return;
+  let {b,c}=pos; c+=d;
+  if(c<1){if(b===1)return;b--;c=nama(b).chapters}
+  else if(c>nama(b).chapters){if(b===66)return;b++;c=1}
+  baca(b,c);
+}
+
+$('cari').onsubmit=async e=>{
+  e.preventDefault();
+  const q=$('q').value.trim(); if(q.length<3)return;
+  const t=++tiket; pos=null; hal.innerHTML='<p class="sub">Mencari…</p>';
+  let hasil=[];
+  if(full){for(const bk of kitab){for(const [c,ayat] of Object.entries(full[bk.bookid]||{})){for(const a of ayat){if(String(a.text).toLowerCase().includes(q.toLowerCase()))hasil.push({book:bk.bookid,chapter:+c,verse:a.verse,text:a.text})}}}}
+  const sb=window.__SEED__&&window.__SEED__.book;
+  if(!hasil.length&&sb&&sb.chapters){for(const [c,ayat] of Object.entries(sb.chapters)){for(const a of ayat){if(String(a.text).toLowerCase().includes(q.toLowerCase()))hasil.push({book:sb.b,chapter:+c,verse:a.verse,text:a.text})}}}
+  if(hasil.length){hal.innerHTML='<h2>Hasil pencarian</h2><p class="sub">offline</p><div class="hasil">'+hasil.slice(0,100).map(x=>`<button data-b="${x.book}" data-c="${x.chapter}" data-v="${x.verse}"><b>${nama(x.book).name} ${x.chapter}:${x.verse}</b> ${bersih(x.text)}</button>`).join('')+'</div>';return}
+  let r;
+  try{if(!kitab.length)kitab=await get('/get-books/TB/');const d=await get('/v2/find/TB?search='+encodeURIComponent(q),8000);r=Array.isArray(d)?d:d.results}catch(x){return gagal(()=>$('cari').requestSubmit())}
+  if(t!==tiket)return;
+  hal.innerHTML='<h2>Hasil pencarian</h2><div class="hasil">'+(r.slice(0,100).map(x=>`<button data-b="${x.book}" data-c="${x.chapter}" data-v="${x.verse}"><b>${nama(x.book).name} ${x.chapter}:${x.verse}</b> ${bersih(x.text)}</button>`).join('')||'<p class="sub">Tidak ada ayat yang cocok.</p>')+'</div>';
+};
+hal.onclick=e=>{const x=e.target.closest('[data-b]');if(x)baca(+x.dataset.b,+x.dataset.c,+x.dataset.v||0)};
+$('daftar').onclick=isi;
+$('pita').onclick=()=>{const p=load('pos');p?baca(p.b,p.c):isi()};
+const huruf=d=>{size=Math.min(28,Math.max(15,size+d));document.body.style.fontSize=size+'px'};
+$('besar').onclick=()=>huruf(2); $('kecil').onclick=()=>huruf(-2);
+addEventListener('keydown',e=>{if(e.target.matches('input,select'))return;if(e.key==='ArrowLeft')geser(-1);if(e.key==='ArrowRight')geser(1)});
+async function muatPenuh(){
+  const bin=Uint8Array.from(atob(window.__BIBLE_GZ__),c=>c.charCodeAt(0));
+  const teks=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const data=JSON.parse(teks);
+  full={};
+  data.books.forEach((bk,bi)=>{const m={};bk.chapters.forEach((ch,ci)=>{m[ci+1]=ch.map((text,vi)=>({verse:vi+1,text}))});full[bi+1]=m});
+  if(!kitab.length)kitab=data.books.map((bk,bi)=>({bookid:bi+1,name:bk.name,chapters:bk.chapters.length}));
+}
+(async()=>{
+  if(window.__BIBLE_GZ__){
+    try{await muatPenuh()}catch(e){hal.innerHTML='<p class="sub">Data Alkitab gagal dibuka di aplikasi ini.</p>';return}
+    const p=load('pos');
+    if(p&&p.b&&p.c)baca(p.b,p.c);else isi();
+  }else if(window.__SEED__&&window.__SEED__.open)baca(window.__SEED__.open.b,window.__SEED__.open.c,window.__SEED__.v||0);else isi();
+})();
+</script>
+</body>
+</html>

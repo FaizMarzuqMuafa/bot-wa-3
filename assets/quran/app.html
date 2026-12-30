@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Al-Qur’an Digital</title>
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef4f2;--card:#fff;--ink:#10302b;--mut:#5d7a74;--teal:#0f6b5c;--gold:#b8892d;--line:#d3e2de;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#071a18;--card:#0d2623;--ink:#e6f1ee;--mut:#8fb0a9;--teal:#3cbfa6;--gold:#dcb25c;--line:#1b3d38;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Figtree,system-ui,sans-serif;padding-bottom:110px}
+.wrap{max-width:760px;margin:auto;padding:16px}
+header{text-align:center;padding:28px 0 16px}
+h1{font-size:2rem;color:var(--teal)}
+header p,.mut{color:var(--mut);font-size:.9rem}
+input{width:100%;padding:14px 18px;border:1px solid var(--line);border-radius:30px;background:var(--card);color:inherit;font:inherit;margin-bottom:14px}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.row{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px 4px;border-bottom:1px solid var(--line)}
+.no{flex:none;width:40px;height:40px;display:grid;place-items:center;position:relative;font-size:.8rem;font-weight:700}
+.no::before,.no::after{content:"";position:absolute;inset:6px;border:1.5px solid var(--gold)}
+.no::after{transform:rotate(45deg)}
+.row b{display:block}
+.ar{font-family:"Amiri Quran",serif;direction:rtl}
+.row .ar{margin-left:auto;font-size:1.5rem;color:var(--teal)}
+.bar{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px}
+.pill{border:1px solid var(--line);border-radius:30px;padding:8px 16px;background:var(--card)}
+.head{text-align:center;background:var(--teal);color:var(--bg);border-radius:120px 120px 16px 16px;padding:34px 16px 20px}
+.head .ar{font-size:2.6rem}
+.bism{font-size:1.8rem;text-align:center;padding:22px 0 6px}
+.ayat{padding:20px 0;border-bottom:1px solid var(--line)}
+.ayat.on{background:var(--card);box-shadow:-12px 0 var(--card),12px 0 var(--card)}
+.ayat .ar{font-size:var(--sz,2rem);line-height:2.4;margin-bottom:8px}
+.latin{color:var(--teal);font-style:italic;margin-bottom:6px}
+.tools{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#player{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));text-align:center}
+#player[hidden]{display:none}
+audio{width:100%;max-width:728px;display:block;margin:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>Al-Qur’an Digital</h1><p id="last"></p></header>
+  <main id="app"></main>
+</div>
+<div id="player" hidden><div class="mut" id="now"></div><audio id="au" controls></audio></div>
+
+<script>window.__QURAN_GZ__=/*__QURAN_GZ__*/null;</script>
+<script>
+const API='https://equran.id/api/v2/surat', app=document.getElementById('app'), au=document.getElementById('au');
+let list=[], cur=null, playing=-1, size=2, quran=null;
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const load=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return (await r.json()).data};
+const fail=retry=>{app.innerHTML='<p>Gagal memuat. Periksa koneksi internet.</p><button class="pill">Coba lagi</button>';app.querySelector('button').onclick=retry};
+const audioAyat=(s,a)=>`https://cdn.equran.id/audio-partial/Misyari-Rasyid-Al-Afasi/${String(s).padStart(3,'0')}${String(a).padStart(3,'0')}.mp3`;
+
+async function muatQuran(){
+  const bin=Uint8Array.from(atob(window.__QURAN_GZ__),c=>c.charCodeAt(0));
+  const teks=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  quran=JSON.parse(teks);
+}
+
+async function home(){
+  cur=null; stop();
+  const l=Number(load('last'));
+  app.innerHTML='<p class="mut">Memuat daftar surah…</p>';
+  if(quran){ if(!list.length) list=quran.surahs.map(s=>({nomor:s.n,nama:s.name,namaLatin:s.latin,jumlahAyat:s.ayatCount,arti:s.arti,tempatTurun:s.place})) }
+  else { try{ if(!list.length) list=await get(API) }catch(e){return fail(home)} }
+  document.getElementById('last').textContent='114 surah, dengan terjemahan dan murottal';
+  app.innerHTML=(l&&list[l-1]?`<button class="pill" id="resume">Lanjutkan ${list[l-1].namaLatin}</button><br><br>`:'')+
+    '<input id="q" placeholder="Cari nama atau nomor surah" aria-label="Cari surah"><div id="rows"></div>';
+  const r=document.getElementById('resume'); if(r) r.onclick=()=>surah(l);
+  const q=document.getElementById('q');
+  const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const draw=()=>{
+    const k=norm(q.value);
+    document.getElementById('rows').innerHTML=list.filter(s=>norm(s.namaLatin).includes(k)||String(s.nomor)===k)
+      .map(s=>`<button class="row" data-n="${s.nomor}"><span class="no">${s.nomor}</span><span><b>${s.namaLatin}</b><span class="mut">${s.arti}, ${s.jumlahAyat} ayat</span></span><span class="ar">${s.nama}</span></button>`).join('')||'<p class="mut">Surah tidak ditemukan.</p>';
+  };
+  q.oninput=draw; draw();
+  document.getElementById('rows').onclick=e=>{const b=e.target.closest('.row');if(b)surah(+b.dataset.n)};
+}
+
+async function surah(n){
+  stop(); app.innerHTML='<p class="mut">Memuat ayat…</p>'; scrollTo(0,0);
+  if(quran){
+    const s=quran.surahs[n-1];
+    cur={nomor:s.n,nama:s.name,namaLatin:s.latin,arti:s.arti,jumlahAyat:s.ayatCount,tempatTurun:s.place,
+      ayat:s.verses.map((v,i)=>({nomorAyat:i+1,teksArab:v[0],teksLatin:v[1],teksIndonesia:v[2],audio:{'05':audioAyat(s.n,i+1)}}))};
+  } else {
+    try{ cur=await get(API+'/'+n) }catch(e){return fail(()=>surah(n))}
+  }
+  save('last',n);
+  app.innerHTML=`<div class="bar"><button class="pill" data-a="home">Daftar surah</button><span><button class="pill" data-a="min" aria-label="Kecilkan huruf">A−</button> <button class="pill" data-a="plus" aria-label="Besarkan huruf">A+</button></span></div>
+  <div class="head"><div class="ar">${cur.nama}</div><h2>${cur.namaLatin}</h2><div>${cur.arti}, ${cur.jumlahAyat} ayat, ${cur.tempatTurun}</div></div>`+
+  (n!==1&&n!==9?'<div class="ar bism">بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ</div>':'')+
+  cur.ayat.map((a,i)=>`<article class="ayat" id="a${i}"><div class="tools"><span class="no">${a.nomorAyat}</span><button class="pill" data-a="play" data-i="${i}">Putar</button></div><div class="ar" lang="ar">${a.teksArab}</div><p class="latin">${a.teksLatin}</p><p>${a.teksIndonesia}</p></article>`).join('')+
+  `<div class="bar" style="margin-top:16px">${n>1?'<button class="pill" data-a="prev">Surah sebelumnya</button>':'<span></span>'}${n<114?'<button class="pill" data-a="next">Surah berikutnya</button>':''}</div>`;
+}
+
+function play(i){
+  const a=cur.ayat[i]; if(!a) return stop();
+  document.querySelector('.ayat.on')?.classList.remove('on');
+  const el=document.getElementById('a'+i); el.classList.add('on'); el.scrollIntoView({behavior:'smooth',block:'center'});
+  playing=i; au.src=a.audio['05']; au.play().catch(()=>{});
+  document.getElementById('player').hidden=false;
+  document.getElementById('now').textContent=`${cur.namaLatin}, ayat ${a.nomorAyat} (Misyari Rasyid)`;
+}
+function stop(){au.pause();playing=-1;document.getElementById('player').hidden=true}
+au.onended=()=>play(playing+1);
+
+app.onclick=e=>{
+  const b=e.target.closest('[data-a]'); if(!b) return;
+  const a=b.dataset.a;
+  if(a==='home') home();
+  if(a==='play') play(+b.dataset.i);
+  if(a==='prev') surah(cur.nomor-1);
+  if(a==='next') surah(cur.nomor+1);
+  if(a==='plus'||a==='min'){size=Math.min(3.4,Math.max(1.5,size+(a==='plus'?.2:-.2)));document.body.style.setProperty('--sz',size+'rem')}
+};
+(async()=>{ if(window.__QURAN_GZ__){ try{ await muatQuran() }catch(e){} } home(); })();
+</script>
+</body>
+</html>
