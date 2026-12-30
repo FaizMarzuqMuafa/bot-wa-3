@@ -1,4 +1,40 @@
 {
-  "mode": "self",
-  "groups": {}
+  "mode": "public",
+  "groups": {
+    "120363427618821749@g.us": {
+      "antilink": false,
+      "antilinkMode": 0,
+      "warnings": {},
+      "welcome": false,
+      "goodbye": false,
+      "welcomeText": "",
+      "goodbyeText": "",
+      "antisticker": false,
+      "antistickerjomok": false,
+      "antibot": false,
+      "antivirtex": false,
+      "antiaudio": false,
+      "antidocument": false,
+      "antiimage": false,
+      "antivideo": false,
+      "antinfsw": false,
+      "antitagall": false,
+      "antispam": false,
+      "antibahasakasar": false,
+      "antikabur": false,
+      "antiedit": false,
+      "antiapus": false,
+      "autoacc": false,
+      "antitagsw": false,
+      "openTime": null,
+      "closeTime": null
+    }
+  },
+  "banned": [],
+  "blacklists": [],
+  "disabledCmds": [],
+  "owners": [
+    "6288212949095",
+    "46390394781722"
+  ]
 }

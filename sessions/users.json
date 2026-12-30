@@ -2,8 +2,15 @@
   "6285886913123:4@s.whatsapp.net": {
     "name": "but you never look back",
     "firstSeen": 1798601511036,
-    "count": 3,
-    "lastSeen": 1798601575027,
+    "count": 9,
+    "lastSeen": 1798606044799,
+    "lastCmd": "public"
+  },
+  "46390394781722@lid": {
+    "name": "𒀱",
+    "firstSeen": 1798606054419,
+    "count": 2,
+    "lastSeen": 1798606062196,
     "lastCmd": "menu"
   }
 }

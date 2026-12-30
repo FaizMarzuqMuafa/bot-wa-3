@@ -1,0 +1,56 @@
+{
+  "activity": {
+    "120363427618821749@g.us": {
+      "since": 1798606062196,
+      "counts": {
+        "46390394781722@lid": {
+          "n": 1,
+          "last": 1798606062196,
+          "name": "𒀱",
+          "cmd": 1
+        },
+        "96521655730404@lid": {
+          "n": 1,
+          "last": 1798606062215,
+          "name": "forget about me"
+        },
+        "182425195966549@lid": {
+          "n": 2,
+          "last": 1798606064594,
+          "name": "look forward and never comeback"
+        },
+        "173521812586612@lid": {
+          "n": 9,
+          "last": 1798606065959,
+          "name": "you shouldn't never leave"
+        }
+      },
+      "daily": {
+        "date": "2026-12-30",
+        "counts": {
+          "46390394781722@lid": {
+            "n": 1,
+            "name": "𒀱"
+          },
+          "96521655730404@lid": {
+            "n": 1,
+            "name": "forget about me"
+          },
+          "182425195966549@lid": {
+            "n": 2,
+            "name": "look forward and never comeback"
+          },
+          "173521812586612@lid": {
+            "n": 9,
+            "name": "you shouldn't never leave"
+          }
+        }
+      }
+    }
+  },
+  "giveaways": {},
+  "stickerCmds": {
+    "120363427618821749@g.us": {}
+  },
+  "customReplies": {}
+}
