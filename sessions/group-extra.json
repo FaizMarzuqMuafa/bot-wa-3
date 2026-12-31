@@ -10,19 +10,25 @@
           "cmd": 10
         },
         "96521655730404@lid": {
-          "n": 19,
-          "last": 1798703510339,
+          "n": 38,
+          "last": 1798710067329,
           "name": "forget about me"
         },
         "182425195966549@lid": {
-          "n": 14,
-          "last": 1798703452984,
+          "n": 32,
+          "last": 1798710061556,
           "name": "look forward and never comeback"
         },
         "173521812586612@lid": {
-          "n": 69,
-          "last": 1798703548025,
+          "n": 89,
+          "last": 1798710060427,
           "name": "you shouldn't never leave"
+        },
+        "23648811364542@lid": {
+          "n": 25,
+          "last": 1798710088067,
+          "name": "`",
+          "cmd": 17
         }
       },
       "daily": {
@@ -33,16 +39,20 @@
             "name": "𒀱"
           },
           "182425195966549@lid": {
-            "n": 11,
+            "n": 29,
             "name": "look forward and never comeback"
           },
           "96521655730404@lid": {
-            "n": 12,
+            "n": 31,
             "name": "forget about me"
           },
           "173521812586612@lid": {
-            "n": 57,
+            "n": 77,
             "name": "you shouldn't never leave"
+          },
+          "23648811364542@lid": {
+            "n": 25,
+            "name": "`"
           }
         }
       }
