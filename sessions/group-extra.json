@@ -4,24 +4,24 @@
       "since": 1798606062196,
       "counts": {
         "46390394781722@lid": {
-          "n": 6,
-          "last": 1798675238278,
+          "n": 8,
+          "last": 1798703014787,
           "name": "𒀱",
-          "cmd": 6
+          "cmd": 8
         },
         "96521655730404@lid": {
-          "n": 9,
-          "last": 1798675238788,
+          "n": 15,
+          "last": 1798703015573,
           "name": "forget about me"
         },
         "182425195966549@lid": {
-          "n": 6,
-          "last": 1798675241140,
+          "n": 12,
+          "last": 1798703016735,
           "name": "look forward and never comeback"
         },
         "173521812586612@lid": {
-          "n": 28,
-          "last": 1798675243644,
+          "n": 46,
+          "last": 1798703019686,
           "name": "you shouldn't never leave"
         }
       },
@@ -29,19 +29,19 @@
         "date": "2026-12-31",
         "counts": {
           "46390394781722@lid": {
-            "n": 3,
+            "n": 5,
             "name": "𒀱"
           },
           "182425195966549@lid": {
-            "n": 3,
+            "n": 9,
             "name": "look forward and never comeback"
           },
           "96521655730404@lid": {
-            "n": 2,
+            "n": 8,
             "name": "forget about me"
           },
           "173521812586612@lid": {
-            "n": 16,
+            "n": 34,
             "name": "you shouldn't never leave"
           }
         }
